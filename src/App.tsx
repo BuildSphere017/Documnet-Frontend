@@ -3,8 +3,10 @@ import { BrowserRouter, Route, Routes } from "react-router-dom"
 import { AppLayout } from "@/components/layout/AppLayout"
 import { ProtectedRoute } from "@/routes/ProtectedRoute"
 import { LoadingScreen } from "@/components/common/LoadingScreen"
+import { ErrorBoundary } from "@/components/common/ErrorBoundary"
 
 const LoginPage          = lazy(() => import("@/pages/auth/LoginPage"))
+const SharePage          = lazy(() => import("@/pages/SharePage"))
 const DashboardPage      = lazy(() => import("@/pages/DashboardPage"))
 const DocumentsPage      = lazy(() => import("@/pages/DocumentsPage"))
 const FoldersPage        = lazy(() => import("@/pages/FoldersPage"))
@@ -24,9 +26,13 @@ const NotFoundPage       = lazy(() => import("@/pages/NotFoundPage"))
 export default function App() {
   return (
     <BrowserRouter>
+      <ErrorBoundary>
       <Suspense fallback={<LoadingScreen />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+
+          {/* Public: anyone with a share link, no login. */}
+          <Route path="/share/:token" element={<SharePage />} />
 
           <Route element={<ProtectedRoute />}>
             <Route element={<AppLayout />}>
@@ -42,8 +48,6 @@ export default function App() {
               <Route path="/notifications" element={<NotificationsPage />} />
 
               <Route path="/favorites" element={<FavoritesPage />} />
-
-              <Route path="/export" element={<ExportPage />} />
 
               <Route path="/settings" element={<SettingsPage />} />
 
@@ -61,6 +65,11 @@ export default function App() {
                 <Route
                   path="/activity"
                   element={<ActivityPage />}
+                />
+
+                <Route
+                  path="/export"
+                  element={<ExportPage />}
                 />
               </Route>
 
@@ -87,6 +96,7 @@ export default function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
+      </ErrorBoundary>
     </BrowserRouter>
   )
 }

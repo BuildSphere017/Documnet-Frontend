@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { Link } from "react-router-dom"
+import { Link, useSearchParams } from "react-router-dom"
 
 import {
   Folder,
@@ -19,6 +19,7 @@ import {
 
 import { PageHeader } from "@/components/common/PageHeader"
 import { EmptyState } from "@/components/common/EmptyState"
+import { ErrorState } from "@/components/common/ErrorState"
 import { ConfirmDialog } from "@/components/common/ConfirmDialog"
 import { PreviewModal } from "@/components/common/PreviewModal"
 import { FileTypeIcon } from "@/components/common/FileTypeIcon"
@@ -50,16 +51,59 @@ interface BreadcrumbItem {
   name: string
 }
 
+const FOLDER_DOCS_PAGE_SIZE = 24
+
+/**
+ * The open folder and its breadcrumb trail live in the URL (?path=…)
+ * so refresh, the browser Back button and shared links all work.
+ */
+function parseTrail(raw: string | null): BreadcrumbItem[] {
+  if (!raw) return []
+
+  try {
+    const value: unknown = JSON.parse(raw)
+
+    if (!Array.isArray(value)) return []
+
+    return value.filter(
+      (item): item is BreadcrumbItem =>
+        typeof item?.id === "string" &&
+        typeof item?.name === "string",
+    )
+  } catch {
+    return []
+  }
+}
+
 export default function FoldersPage() {
   const { user } = useAuth()
 
   const isAdmin = user?.role === "ADMIN"
 
-  const [currentFolderId, setCurrentFolderId] =
-    useState<string | null>(null)
+  const [searchParams, setSearchParams] =
+    useSearchParams()
 
-  const [breadcrumbs, setBreadcrumbs] =
-    useState<BreadcrumbItem[]>([])
+  const rawTrail = searchParams.get("path")
+
+  const breadcrumbs = useMemo(
+    () => parseTrail(rawTrail),
+    [rawTrail],
+  )
+
+  const currentFolderId =
+    breadcrumbs[breadcrumbs.length - 1]?.id ?? null
+
+  const [docPage, setDocPage] = useState(1)
+
+  // Each navigation is a history entry, so Back steps out of a folder
+  const setTrail = (trail: BreadcrumbItem[]) => {
+    setSearchParams(
+      trail.length
+        ? { path: JSON.stringify(trail) }
+        : {},
+    )
+    setDocPage(1)
+  }
 
   const [showCreate, setShowCreate] =
     useState(false)
@@ -89,7 +133,19 @@ export default function FoldersPage() {
     data: folders,
     isLoading,
     isError,
+    error: foldersError,
+    refetch: refetchFolders,
+    isFetching: foldersFetching,
   } = useFolders(currentFolderId)
+
+  // Documents are only shown to non-admins inside a folder with no
+  // subfolders, so only fetch them then (never the whole library at root).
+  const showFolderDocuments =
+    !isAdmin &&
+    !!currentFolderId &&
+    !isLoading &&
+    !isError &&
+    !folders?.length
 
   /*
    * Documents are loaded for the current folder.
@@ -103,11 +159,25 @@ export default function FoldersPage() {
     data: documentData,
     isLoading: documentsLoading,
     isError: documentsError,
-  } = useDocuments({
-    folderId: currentFolderId ?? undefined,
-    page: 1,
-    pageSize: 100,
-  })
+    error: documentsErrorValue,
+    refetch: refetchDocuments,
+    isFetching: documentsFetching,
+  } = useDocuments(
+    {
+      folderId: currentFolderId ?? undefined,
+      page: docPage,
+      pageSize: FOLDER_DOCS_PAGE_SIZE,
+    },
+    { enabled: showFolderDocuments },
+  )
+
+  const docTotalPages = Math.max(
+    1,
+    Math.ceil(
+      (documentData?.total ?? 0) /
+        FOLDER_DOCS_PAGE_SIZE,
+    ),
+  )
 
   const createFolder = useCreateFolder()
   const renameFolder = useRenameFolder()
@@ -135,10 +205,8 @@ export default function FoldersPage() {
     id: string,
     name: string,
   ) => {
-    setCurrentFolderId(id)
-
-    setBreadcrumbs((current) => [
-      ...current,
+    setTrail([
+      ...breadcrumbs,
       { id, name },
     ])
 
@@ -149,19 +217,7 @@ export default function FoldersPage() {
   const goBack = () => {
     if (!currentFolderId) return
 
-    const nextBreadcrumbs =
-      breadcrumbs.slice(0, -1)
-
-    const parent =
-      nextBreadcrumbs[
-        nextBreadcrumbs.length - 1
-      ]
-
-    setBreadcrumbs(nextBreadcrumbs)
-
-    setCurrentFolderId(
-      parent?.id ?? null,
-    )
+    setTrail(breadcrumbs.slice(0, -1))
 
     setShowCreate(false)
     setEditingId(null)
@@ -171,17 +227,11 @@ export default function FoldersPage() {
     index: number,
   ) => {
     if (index < 0) {
-      setCurrentFolderId(null)
-      setBreadcrumbs([])
+      setTrail([])
       return
     }
 
-    const target =
-      breadcrumbs[index]
-
-    setCurrentFolderId(target.id)
-
-    setBreadcrumbs(
+    setTrail(
       breadcrumbs.slice(
         0,
         index + 1,
@@ -375,6 +425,7 @@ export default function FoldersPage() {
                 setShowCreate(false)
                 setNewFolderName("")
               }}
+              aria-label="Cancel new folder"
             >
               <X className="h-4 w-4" />
             </Button>
@@ -398,10 +449,11 @@ export default function FoldersPage() {
 
       {/* Folder error */}
       {isError && (
-        <EmptyState
-          icon={Folder}
+        <ErrorState
           title="Couldn't load folders"
-          description="Please refresh the page and try again."
+          error={foldersError}
+          onRetry={() => refetchFolders()}
+          retrying={foldersFetching}
         />
       )}
 
@@ -427,12 +479,14 @@ export default function FoldersPage() {
                 ))}
               </div>
             ) : documentsError ? (
-              <EmptyState
-                icon={FileText}
+              <ErrorState
                 title="Couldn't load documents"
-                description="Please refresh the page and try again."
+                error={documentsErrorValue}
+                onRetry={() => refetchDocuments()}
+                retrying={documentsFetching}
               />
             ) : hasDocuments ? (
+              <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {currentDocuments.map(
                   (doc) => (
@@ -511,6 +565,31 @@ export default function FoldersPage() {
                   ),
                 )}
               </div>
+
+              {docTotalPages > 1 && (
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={docPage <= 1}
+                    onClick={() => setDocPage((p) => p - 1)}
+                  >
+                    Previous
+                  </Button>
+                  <span className="text-sm text-muted-foreground">
+                    Page {docPage} of {docTotalPages}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={docPage >= docTotalPages}
+                    onClick={() => setDocPage((p) => p + 1)}
+                  >
+                    Next
+                  </Button>
+                </div>
+              )}
+              </>
             ) : (
               <EmptyState
                 icon={FileText}
@@ -644,6 +723,7 @@ export default function FoldersPage() {
                           folder.id,
                         )
                       }
+                      aria-label="Save folder name"
                     >
                       {renameFolder.isPending ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -659,6 +739,7 @@ export default function FoldersPage() {
                       onClick={() =>
                         setEditingId(null)
                       }
+                      aria-label="Cancel rename"
                     >
                       <X className="h-4 w-4" />
                     </Button>
@@ -676,6 +757,8 @@ export default function FoldersPage() {
                             folder.name,
                           )
                         }
+                        aria-label={`Rename ${folder.name}`}
+                        title="Rename"
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
@@ -690,6 +773,8 @@ export default function FoldersPage() {
                             name: folder.name,
                           })
                         }
+                        aria-label={`Delete ${folder.name}`}
+                        title="Delete"
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>

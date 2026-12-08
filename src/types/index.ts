@@ -7,6 +7,8 @@ export interface User {
   email?: string | null
   role: Role
   department?: string | null
+  /** Admin-managed department record, when the API includes it */
+  dept?: { id: string; name: string; color?: string | null } | null
   status: "ACTIVE" | "DISABLED"
   avatarUrl?: string | null
   storageUsed?: number
@@ -66,6 +68,37 @@ export interface DocumentItem {
   uploadedBy?: Pick<User, "id" | "fullName">
   createdAt: string
   updatedAt: string
+
+  /* Structured key fields extracted by AI (null when unknown). */
+  docKind?: DocKind | null
+  partyName?: string | null
+  referenceNumber?: string | null
+  /** YYYY-MM-DD */
+  documentDate?: string | null
+  amount?: number | null
+  currency?: string | null
+  fields?: DocumentKeyFields | null
+}
+
+export type DocKind =
+  | "PO"
+  | "INVOICE"
+  | "TDS"
+  | "APPROVAL"
+  | "QUOTATION"
+  | "LETTER"
+  | "OTHER"
+
+/** Full key-field record stored with a document. */
+export interface DocumentKeyFields {
+  docKind: DocKind | null
+  partyName: string | null
+  referenceNumber: string | null
+  documentDate: string | null
+  amount: number | null
+  currency: string | null
+  productNames: string[]
+  summary: string | null
 }
 
 export type ActivityAction =
@@ -101,17 +134,21 @@ export interface DashboardOverview {
     uploadsToday: number
     downloadsToday: number
     aiSearchesToday: number
+    activeUsersToday?: number
   }
   categoryDistribution: { name: string; value: number; color: string }[]
   storageTrend: { date: string; bytes: number }[]
   recentUploads: DocumentItem[]
   mostViewed: DocumentItem[]
-  mostDownloaded: DocumentItem[]
+  /** Not returned by the current API */
+  mostDownloaded?: DocumentItem[]
   recentActivity: ActivityLog[]
+  provider?: string
 }
 
 export interface AuthResponse {
-  accessToken: string
+  /** Only present when the backend runs with AUTH_RETURN_TOKEN=true. */
+  accessToken?: string
   user: User
 }
 

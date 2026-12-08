@@ -3,6 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query"
 import { motion } from "framer-motion"
 import { Activity as ActivityIcon } from "lucide-react"
 import { PageHeader } from "@/components/common/PageHeader"
+import { ErrorState } from "@/components/common/ErrorState"
 import { EmptyState } from "@/components/common/EmptyState"
 import { ActivityBadge } from "@/components/activity/ActivityBadge"
 import { SegmentedControl } from "@/components/common/SegmentedControl"
@@ -25,7 +26,7 @@ const FILTERS: { value: string; label: string }[] = [
 export default function ActivityPage() {
   const [filter, setFilter] = useState("all")
 
-  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
+  const { data, isLoading, isError, error, refetch, isFetching, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: ["activity", filter],
     queryFn: ({ pageParam }) =>
       activityService.list({ action: filter === "all" ? undefined : filter, cursor: pageParam, limit: 30 }),
@@ -45,6 +46,8 @@ export default function ActivityPage() {
 
       {isLoading ? (
         <div className="space-y-3">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-16 rounded-2xl" />)}</div>
+      ) : isError ? (
+        <ErrorState title="Couldn't load activity" error={error} onRetry={() => refetch()} retrying={isFetching} />
       ) : items.length === 0 ? (
         <EmptyState icon={ActivityIcon} title="No activity yet" description="Actions will appear here as people use the system." />
       ) : (

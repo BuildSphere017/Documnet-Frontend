@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 import { toast } from "sonner"
+import { getApiErrorMessage } from "@/lib/errors"
 
 export interface Department {
   id: string
@@ -27,7 +28,7 @@ export function useCreateDepartment() {
   return useMutation({
     mutationFn: deptApi.create,
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["departments"] }); toast.success("Department created") },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? "Failed to create department"),
+    onError: (e: unknown) => toast.error(getApiErrorMessage(e, "Failed to create department")),
   })
 }
 
@@ -36,7 +37,7 @@ export function useUpdateDepartment() {
   return useMutation({
     mutationFn: deptApi.update,
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["departments"] }); toast.success("Department updated") },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? "Failed to update department"),
+    onError: (e: unknown) => toast.error(getApiErrorMessage(e, "Failed to update department")),
   })
 }
 
@@ -45,6 +46,6 @@ export function useDeleteDepartment() {
   return useMutation({
     mutationFn: deptApi.remove,
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["departments"] }); qc.invalidateQueries({ queryKey: ["users"] }); toast.success("Department deleted") },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? "Failed to delete department"),
+    onError: (e: unknown) => toast.error(getApiErrorMessage(e, "Failed to delete department")),
   })
 }

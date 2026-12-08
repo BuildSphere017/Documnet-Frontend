@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { getApiErrorMessage } from "@/lib/errors"
 import { categoryService, type CreateCategoryPayload, type UpdateCategoryPayload } from "@/services/category.service"
 
 const KEY = ["categories"]
@@ -13,7 +14,7 @@ export function useCreateCategory() {
   return useMutation({
     mutationFn: (p: CreateCategoryPayload) => categoryService.create(p),
     onSuccess: () => { qc.invalidateQueries({ queryKey: KEY }); toast.success("Category added") },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? "Couldn't add category"),
+    onError: (e: unknown) => toast.error(getApiErrorMessage(e, "Couldn't add category")),
   })
 }
 
@@ -22,7 +23,7 @@ export function useUpdateCategory() {
   return useMutation({
     mutationFn: ({ id, ...p }: UpdateCategoryPayload & { id: string }) => categoryService.update(id, p),
     onSuccess: () => { qc.invalidateQueries({ queryKey: KEY }); toast.success("Category updated") },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? "Couldn't update category"),
+    onError: (e: unknown) => toast.error(getApiErrorMessage(e, "Couldn't update category")),
   })
 }
 
@@ -31,6 +32,6 @@ export function useDeleteCategory() {
   return useMutation({
     mutationFn: (id: string) => categoryService.remove(id),
     onSuccess: () => { qc.invalidateQueries({ queryKey: KEY }); toast.success("Category deleted") },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? "Couldn't delete category"),
+    onError: (e: unknown) => toast.error(getApiErrorMessage(e, "Couldn't delete category")),
   })
 }

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { getApiErrorMessage } from "@/lib/errors"
 
 import {
   userService,
@@ -29,9 +30,9 @@ export function useCreateUser() {
       toast.success("User created")
     },
 
-    onError: (e: any) =>
+    onError: (e: unknown) =>
       toast.error(
-        e?.response?.data?.message ?? "Couldn't create user",
+        getApiErrorMessage(e, "Couldn't create user"),
       ),
   })
 }
@@ -52,9 +53,9 @@ export function useUpdateUser() {
       toast.success("User updated")
     },
 
-    onError: (e: any) =>
+    onError: (e: unknown) =>
       toast.error(
-        e?.response?.data?.message ?? "Couldn't update user",
+        getApiErrorMessage(e, "Couldn't update user"),
       ),
   })
 }
@@ -76,9 +77,9 @@ export function useUserActions() {
         toast.success("User disabled")
       },
 
-      onError: (e: any) =>
+      onError: (e: unknown) =>
         toast.error(
-          e?.response?.data?.message ?? "Couldn't disable user",
+          getApiErrorMessage(e, "Couldn't disable user"),
         ),
     }),
 
@@ -90,9 +91,9 @@ export function useUserActions() {
         toast.success("User enabled")
       },
 
-      onError: (e: any) =>
+      onError: (e: unknown) =>
         toast.error(
-          e?.response?.data?.message ?? "Couldn't enable user",
+          getApiErrorMessage(e, "Couldn't enable user"),
         ),
     }),
 
@@ -107,9 +108,9 @@ export function useUserActions() {
 
       onSuccess: () => toast.success("Password reset"),
 
-      onError: (e: any) =>
+      onError: (e: unknown) =>
         toast.error(
-          e?.response?.data?.message ?? "Couldn't reset password",
+          getApiErrorMessage(e, "Couldn't reset password"),
         ),
     }),
 
@@ -121,9 +122,9 @@ export function useUserActions() {
         toast.success("User deleted")
       },
 
-      onError: (e: any) =>
+      onError: (e: unknown) =>
         toast.error(
-          e?.response?.data?.message ?? "Couldn't delete user",
+          getApiErrorMessage(e, "Couldn't delete user"),
         ),
     }),
   }
@@ -168,10 +169,9 @@ export function useUpdateCategoryAccess() {
       toast.success("Category access updated")
     },
 
-    onError: (e: any) =>
+    onError: (e: unknown) =>
       toast.error(
-        e?.response?.data?.message ??
-          "Couldn't update category access",
+        getApiErrorMessage(e, "Couldn't update category access"),
       ),
   })
 }

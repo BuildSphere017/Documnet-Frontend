@@ -2,6 +2,7 @@ import { useState } from "react"
 import { motion } from "framer-motion"
 import { Building2, Plus, Loader2, Trash2, Pencil } from "lucide-react"
 import { PageHeader } from "@/components/common/PageHeader"
+import { ErrorState } from "@/components/common/ErrorState"
 import { EmptyState } from "@/components/common/EmptyState"
 import { ConfirmDialog } from "@/components/common/ConfirmDialog"
 import { Card } from "@/components/ui/card"
@@ -11,12 +12,12 @@ import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
-import { useDepartments, useCreateDepartment, useUpdateDepartment, useDeleteDepartment } from "@/hooks/useDepartments"
+import { useDepartments, useCreateDepartment, useUpdateDepartment, useDeleteDepartment, type Department } from "@/hooks/useDepartments"
 
 const COLORS = ["#2563EB","#F97316","#10B981","#8B5CF6","#0EA5E9","#EF4444","#EAB308","#EC4899"]
 
 export default function DepartmentsPage() {
-  const { data: departments, isLoading } = useDepartments()
+  const { data: departments, isLoading, isError, error, refetch, isFetching } = useDepartments()
   const createDept = useCreateDepartment()
   const updateDept = useUpdateDepartment()
   const deleteDept = useDeleteDepartment()
@@ -24,8 +25,8 @@ export default function DepartmentsPage() {
   const [name, setName] = useState("")
   const [description, setDescription] = useState("")
   const [color, setColor] = useState(COLORS[0])
-  const [editFor, setEditFor] = useState<any>(null)
-  const [toDelete, setToDelete] = useState<any>(null)
+  const [editFor, setEditFor] = useState<Department | null>(null)
+  const [toDelete, setToDelete] = useState<Department | null>(null)
 
   const handleCreate = () => {
     if (!name.trim()) return
@@ -80,11 +81,13 @@ export default function DepartmentsPage() {
       {/* List */}
       {isLoading ? (
         <div className="space-y-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-20 rounded-2xl" />)}</div>
+      ) : isError ? (
+        <ErrorState title="Couldn't load departments" error={error} onRetry={() => refetch()} retrying={isFetching} />
       ) : !departments?.length ? (
         <EmptyState icon={Building2} title="No departments yet" description="Create your first department above." />
       ) : (
         <div className="space-y-3">
-          {departments.map((d: any, i: number) => (
+          {departments.map((d, i) => (
             <motion.div key={d.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}>
               <Card className="p-4">
                 <div className="flex items-center gap-4">

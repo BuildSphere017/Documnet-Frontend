@@ -4,8 +4,9 @@ import {
   ResponsiveContainer, AreaChart, Area, BarChart, Bar, XAxis, YAxis,
   Tooltip as RTooltip, PieChart, Pie, Cell, CartesianGrid,
 } from "recharts"
-import { FileText, Download, Sparkles, HardDrive, Eye, TrendingDown, Users as UsersIcon } from "lucide-react"
+import { FileText, Download, Sparkles, HardDrive, Eye, TrendingDown, Users as UsersIcon, type LucideIcon } from "lucide-react"
 import { PageHeader } from "@/components/common/PageHeader"
+import { ErrorState } from "@/components/common/ErrorState"
 import { StatCard } from "@/components/common/StatCard"
 import { EmptyState } from "@/components/common/EmptyState"
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card"
@@ -17,7 +18,16 @@ import { formatBytes, formatDate } from "@/lib/utils"
 const tooltipStyle = { borderRadius: 12, border: "1px solid hsl(var(--border))", background: "hsl(var(--card))", fontSize: 12 }
 
 export default function AnalyticsPage() {
-  const { data, isLoading } = useQuery({ queryKey: ["analytics"], queryFn: analyticsService.overview })
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({ queryKey: ["analytics"], queryFn: analyticsService.overview })
+
+  if (!data && isError) {
+    return (
+      <>
+        <PageHeader title="Analytics" subtitle="Usage, storage and engagement insights." />
+        <ErrorState title="Couldn't load analytics" error={error} onRetry={() => refetch()} retrying={isFetching} />
+      </>
+    )
+  }
 
   if (isLoading || !data) {
     return (
@@ -153,7 +163,7 @@ export default function AnalyticsPage() {
   )
 }
 
-function RankCard({ title, icon: Icon, items, unit }: { title: string; icon: any; items: { id: string; title: string; count: number; category?: string }[]; unit: string }) {
+function RankCard({ title, icon: Icon, items, unit }: { title: string; icon: LucideIcon; items: { id: string; title: string; count: number; category?: string }[]; unit: string }) {
   return (
     <Card className="shadow-card">
       <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Icon className="h-4 w-4 text-primary" /> {title}</CardTitle></CardHeader>

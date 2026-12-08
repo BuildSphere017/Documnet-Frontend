@@ -1,442 +1,154 @@
 import logo from "@/assets/logo.png"
 import { NavLink } from "react-router-dom"
-import { motion } from "framer-motion"
-import { LogOut, ChevronsUpDown } from "lucide-react"
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react"
 
-import { navItems } from "@/config/nav"
+import { navGroups, navItems, type NavItem } from "@/config/nav"
 import { useAuth } from "@/context/AuthContext"
+import { cn } from "@/lib/utils"
 
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-
-import { cn, getInitials } from "@/lib/utils"
-
-
-const roleLabel: Record<string, string> = {
-  ADMIN: "Administrator",
-  MANAGER: "Manager",
-  SALES: "Sales",
-}
-
-
+/**
+ * App navigation, grouped into Workspace / Manage / Insights with
+ * Settings pinned to the bottom. On desktop it can collapse to an
+ * icon rail (state is owned and persisted by AppLayout).
+ */
 export function Sidebar({
   onNavigate,
+  collapsed = false,
+  onToggleCollapse,
 }: {
   onNavigate?: () => void
+  collapsed?: boolean
+  onToggleCollapse?: () => void
 }) {
+  const { user } = useAuth()
 
-  const { user, logout } = useAuth()
-
-  const items = navItems.filter(
-    (item) =>
-      !item.roles ||
-      (user && item.roles.includes(user.role))
+  const visible = navItems.filter(
+    (item) => !item.roles || (user && item.roles.includes(user.role)),
   )
 
+  const sections = navGroups
+    .map((g) => ({ ...g, items: visible.filter((i) => i.group === g.id) }))
+    .filter((g) => g.items.length > 0)
+
+  const main = sections.filter((s) => s.id !== "system")
+  const system = sections.find((s) => s.id === "system")
 
   return (
     <aside
-      className="
-        sidebar-light-gradient
-        relative
-        flex
-        h-full
-        w-[16rem]
-        flex-col
-        overflow-hidden
-      "
+      className={cn(
+        "flex h-full flex-col border-r border-border bg-card text-card-foreground transition-[width] duration-200",
+        collapsed ? "w-[4.5rem]" : "w-64",
+      )}
     >
-
-      {/* =====================================================
-          LOGO HEADER
-          IMPORTANT:
-          Same height as Topbar = 4.25rem
-      ====================================================== */}
-
-      <div
-        className="
-          relative
-          z-10
-          flex
-          h-[4.25rem]
-          shrink-0
-          items-center
-          justify-center
-          border-b
-          border-white/45
-          px-3
-        "
-      >
-
+      {/* Logo: same height as the Topbar */}
+      <div className="flex h-16 shrink-0 items-center justify-center border-b border-border px-3">
         <img
           src={logo}
           alt="MAKPHALT"
-          className="
-            h-[3.75rem]
-            w-auto
-            max-w-[210px]
-            object-contain
-          "
+          className={cn(
+            "w-auto object-contain",
+            collapsed ? "h-9 max-w-[3rem] object-left" : "h-12 max-w-[200px]",
+          )}
         />
-
       </div>
 
+      <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-4">
+        {main.map((section, idx) => (
+          <div key={section.id} className={cn(idx > 0 && "mt-5")}>
+            {collapsed ? (
+              idx > 0 && <div className="mx-2 mb-3 border-t border-border" aria-hidden="true" />
+            ) : (
+              <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {section.label}
+              </p>
+            )}
 
-      {/* =====================================================
-          NAVIGATION
-      ====================================================== */}
-
-      <nav
-        className="
-          relative
-          z-10
-          flex-1
-          overflow-y-auto
-          px-3
-          py-4
-        "
-      >
-
-        {/* MAIN MENU */}
-
-        <p
-          className="
-            px-3
-            pb-2.5
-            font-sans
-            text-[10px]
-            font-semibold
-            uppercase
-            tracking-[0.14em]
-            text-[#58677f]
-          "
-        >
-          Main Menu
-        </p>
-
-
-        <div className="space-y-1">
-
-          {items.map((item) => (
-
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === "/"}
-              onClick={onNavigate}
-              className={({ isActive }) =>
-                cn(
-                  `
-                    group
-                    relative
-                    flex
-                    items-center
-                    gap-3
-                    rounded-xl
-                    px-3.5
-                    py-2.5
-                    font-sans
-                    text-[14px]
-                    font-medium
-                    tracking-[-0.01em]
-                    transition-all
-                    duration-150
-                    ease-out
-                  `,
-
-                  isActive
-                    ? `
-                      bg-white/60
-                      text-[#2463d4]
-                      shadow-[0_2px_8px_rgba(35,57,105,0.05)]
-                      ring-1
-                      ring-white/70
-                    `
-                    : `
-                      text-[#1e2a44]
-                      hover:bg-white/25
-                      hover:text-[#174fae]
-                      hover:translate-x-[1px]
-                    `
-                )
-              }
-            >
-
-              {({ isActive }) => (
-                <>
-
-                  {/* Active indicator */}
-
-                  {isActive && (
-                    <motion.span
-                      layoutId="sidebar-active"
-                      className="
-                        absolute
-                        inset-y-2
-                        left-0
-                        w-[3px]
-                        rounded-r-full
-                        bg-[#2463d4]
-                      "
-                      transition={{
-                        type: "spring",
-                        stiffness: 380,
-                        damping: 32,
-                      }}
-                    />
-                  )}
-
-
-                  {/* Icon */}
-
-                  <item.icon
-                    className={cn(
-                      `
-                        relative
-                        z-10
-                        h-[18px]
-                        w-[18px]
-                        shrink-0
-                        stroke-[1.9]
-                        transition-colors
-                        duration-150
-                      `,
-
-                      isActive
-                        ? "text-[#2463d4]"
-                        : "text-[#24324a] group-hover:text-[#174fae]"
-                    )}
-                  />
-
-
-                  {/* Label */}
-
-                  <span
-                    className="
-                      relative
-                      z-10
-                      truncate
-                      leading-5
-                    "
-                  >
-                    {item.label}
-                  </span>
-
-                </>
-              )}
-
-            </NavLink>
-
-          ))}
-
-        </div>
-
+            <ul className="space-y-0.5">
+              {section.items.map((item) => (
+                <li key={item.to}>
+                  <SidebarLink item={item} collapsed={collapsed} onNavigate={onNavigate} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </nav>
 
+      <div className="shrink-0 space-y-0.5 border-t border-border p-3">
+        {system?.items.map((item) => (
+          <SidebarLink key={item.to} item={item} collapsed={collapsed} onNavigate={onNavigate} />
+        ))}
 
-      {/* =====================================================
-          USER PROFILE
-      ====================================================== */}
-
-      <div
-        className="
-          relative
-          z-10
-          shrink-0
-          border-t
-          border-white/45
-          p-3
-        "
-      >
-
-        <DropdownMenu>
-
-          <DropdownMenuTrigger asChild>
-
-            <button
-              className="
-                group
-                flex
-                w-full
-                items-center
-                gap-3
-                rounded-xl
-                p-2.5
-                text-left
-                transition-all
-                duration-150
-                ease-out
-                hover:bg-white/25
-                hover:shadow-sm
-                focus-visible:outline-none
-                focus-visible:ring-2
-                focus-visible:ring-white/50
-              "
-            >
-
-              {/* Avatar */}
-
-              <Avatar
-                className="
-                  h-9
-                  w-9
-                  shrink-0
-                  ring-1
-                  ring-white/60
-                "
-              >
-
-                <AvatarFallback
-                  className="
-                    bg-white/40
-                    font-sans
-                    text-[12px]
-                    font-semibold
-                    text-[#24324a]
-                  "
-                >
-                  {user
-                    ? getInitials(user.fullName)
-                    : "?"
-                  }
-                </AvatarFallback>
-
-              </Avatar>
-
-
-              {/* User details */}
-
-              <div className="min-w-0 flex-1">
-
-                <p
-                  className="
-                    truncate
-                    font-sans
-                    text-[14px]
-                    font-semibold
-                    leading-5
-                    text-[#1e2a44]
-                  "
-                >
-                  {user?.fullName}
-                </p>
-
-                <p
-                  className="
-                    truncate
-                    font-sans
-                    text-[11px]
-                    font-medium
-                    leading-4
-                    text-[#58677f]
-                  "
-                >
-                  {user
-                    ? roleLabel[user.role]
-                    : ""
-                  }
-                </p>
-
-              </div>
-
-
-              {/* Dropdown */}
-
-              <ChevronsUpDown
-                className="
-                  h-4
-                  w-4
-                  shrink-0
-                  text-[#4c5d78]
-                  transition-colors
-                  duration-150
-                  group-hover:text-[#2463d4]
-                "
-              />
-
-            </button>
-
-          </DropdownMenuTrigger>
-
-
-          {/* Dropdown menu */}
-
-          <DropdownMenuContent
-            align="start"
-            side="top"
-            sideOffset={8}
-            className="
-              w-[15rem]
-              rounded-xl
-              border-slate-200/80
-              bg-white/95
-              p-1.5
-              shadow-lg
-              backdrop-blur-xl
-            "
+        {onToggleCollapse && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className={cn(
+              "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              collapsed && "justify-center px-0",
+            )}
           >
-
-            <DropdownMenuLabel
-              className="rounded-lg px-3 py-2.5"
-            >
-
-              <div
-                className="
-                  font-sans
-                  text-[13px]
-                  font-semibold
-                  text-[#1e2a44]
-                "
-              >
-                {user?.fullName}
-              </div>
-
-              <div
-                className="
-                  mt-0.5
-                  truncate
-                  font-sans
-                  text-[11px]
-                  font-normal
-                  text-slate-500
-                "
-              >
-                {user?.email ?? user?.username}
-              </div>
-
-            </DropdownMenuLabel>
-
-
-            <DropdownMenuSeparator />
-
-
-            <DropdownMenuItem
-              className="
-                cursor-pointer
-                rounded-lg
-                font-sans
-                text-[13px]
-              "
-              onClick={() => logout()}
-            >
-              <LogOut className="h-4 w-4" />
-              Sign out
-            </DropdownMenuItem>
-
-          </DropdownMenuContent>
-
-        </DropdownMenu>
-
+            {collapsed ? (
+              <PanelLeftOpen className="h-[18px] w-[18px]" aria-hidden="true" />
+            ) : (
+              <>
+                <PanelLeftClose className="h-[18px] w-[18px]" aria-hidden="true" />
+                Collapse
+              </>
+            )}
+          </button>
+        )}
       </div>
-
     </aside>
+  )
+}
+
+function SidebarLink({
+  item,
+  collapsed,
+  onNavigate,
+}: {
+  item: NavItem
+  collapsed: boolean
+  onNavigate?: () => void
+}) {
+  return (
+    <NavLink
+      to={item.to}
+      end={item.to === "/"}
+      onClick={onNavigate}
+      title={collapsed ? item.label : undefined}
+      aria-label={collapsed ? item.label : undefined}
+      className={({ isActive }) =>
+        cn(
+          "group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          collapsed && "justify-center px-0",
+          isActive
+            ? "bg-primary/10 text-primary"
+            : "text-foreground/80 hover:bg-muted hover:text-foreground",
+        )
+      }
+    >
+      {({ isActive }) => (
+        <>
+          {isActive && (
+            <span
+              aria-hidden="true"
+              className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-primary"
+            />
+          )}
+          <item.icon
+            aria-hidden="true"
+            className={cn(
+              "h-[18px] w-[18px] shrink-0",
+              isActive ? "text-primary" : "text-muted-foreground group-hover:text-foreground",
+            )}
+          />
+          {!collapsed && <span className="truncate">{item.label}</span>}
+        </>
+      )}
+    </NavLink>
   )
 }

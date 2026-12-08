@@ -1,4 +1,3 @@
-import { motion } from "framer-motion"
 import type { LucideIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 
@@ -12,13 +11,14 @@ interface SegmentedControlProps<T extends string> {
   value: T
   onChange: (value: T) => void
   segments: Segment<T>[]
+  /** @deprecated No longer used (kept for compatibility). */
   layoutId?: string
   className?: string
 }
 
 /** An animated pill-style segmented control (e.g. Manual | AI). */
 export function SegmentedControl<T extends string>({
-  value, onChange, segments, layoutId = "segmented", className,
+  value, onChange, segments, className,
 }: SegmentedControlProps<T>) {
   return (
     <div className={cn("inline-flex items-center gap-1 rounded-xl border border-border bg-muted/50 p-1", className)}>
@@ -34,10 +34,9 @@ export function SegmentedControl<T extends string>({
             )}
           >
             {active && (
-              <motion.span
-                layoutId={layoutId}
-                className="absolute inset-0 rounded-lg bg-card shadow-sm ring-1 ring-border/60"
-                transition={{ type: "spring", stiffness: 400, damping: 32 }}
+              <span
+                className="absolute inset-0 rounded-lg bg-card shadow-sm ring-1 ring-border/60 animate-in fade-in-0 zoom-in-95 duration-150"
+                aria-hidden
               />
             )}
             {seg.icon && <seg.icon className={cn("relative z-10 h-3.5 w-3.5", active && seg.value === "ai" && "text-flame")} />}

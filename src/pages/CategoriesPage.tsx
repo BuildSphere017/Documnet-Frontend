@@ -5,6 +5,7 @@ import { z } from "zod"
 import { motion, AnimatePresence } from "framer-motion"
 import { FolderTree, Plus, Trash2, Loader2, Check, Pencil, X } from "lucide-react"
 import { PageHeader } from "@/components/common/PageHeader"
+import { ErrorState } from "@/components/common/ErrorState"
 import { EmptyState } from "@/components/common/EmptyState"
 import { ConfirmDialog } from "@/components/common/ConfirmDialog"
 import { Card } from "@/components/ui/card"
@@ -24,7 +25,7 @@ const schema = z.object({ name: z.string().min(2, "Enter a category name") })
 type FormValues = z.infer<typeof schema>
 
 export default function CategoriesPage() {
-  const { data: categories, isLoading } = useCategories()
+  const { data: categories, isLoading, isError, error, refetch, isFetching } = useCategories()
   const createCat = useCreateCategory()
   const updateCat = useUpdateCategory()
   const deleteCat = useDeleteCategory()
@@ -89,6 +90,8 @@ export default function CategoriesPage() {
         <div className="space-y-3">
           {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-16 rounded-2xl" />)}
         </div>
+      ) : isError ? (
+        <ErrorState title="Couldn't load categories" error={error} onRetry={() => refetch()} retrying={isFetching} />
       ) : !categories?.length ? (
         <EmptyState icon={FolderTree} title="No categories yet" description="Add your first category above to start organizing documents." />
       ) : (
@@ -116,8 +119,8 @@ export default function CategoriesPage() {
                         autoFocus
                         className="h-9"
                       />
-                      <Button size="icon" className="h-9 w-9" onClick={() => saveEdit(cat.id)}><Check className="h-4 w-4" /></Button>
-                      <Button size="icon" variant="ghost" className="h-9 w-9" onClick={() => setEditing(null)}><X className="h-4 w-4" /></Button>
+                      <Button size="icon" className="h-9 w-9" onClick={() => saveEdit(cat.id)} aria-label="Save category name"><Check className="h-4 w-4" /></Button>
+                      <Button size="icon" variant="ghost" className="h-9 w-9" onClick={() => setEditing(null)} aria-label="Cancel rename"><X className="h-4 w-4" /></Button>
                     </div>
                   ) : (
                     <>
@@ -128,11 +131,11 @@ export default function CategoriesPage() {
                         {cat.documentCount ?? 0} {cat.documentCount === 1 ? "doc" : "docs"}
                       </Badge>
                       <Button size="icon" variant="ghost" className="h-9 w-9 text-muted-foreground"
-                        onClick={() => { setEditing(cat.id); setEditName(cat.name) }}>
+                        onClick={() => { setEditing(cat.id); setEditName(cat.name) }} aria-label={`Rename ${cat.name}`} title="Rename">
                         <Pencil className="h-4 w-4" />
                       </Button>
                       <Button size="icon" variant="ghost" className="h-9 w-9 text-destructive hover:bg-destructive/10"
-                        onClick={() => setToDelete(cat)}>
+                        onClick={() => setToDelete(cat)} aria-label={`Delete ${cat.name}`} title="Delete">
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     </>

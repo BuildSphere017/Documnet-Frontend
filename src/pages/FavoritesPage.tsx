@@ -2,6 +2,8 @@ import { useState } from "react"
 import { motion } from "framer-motion"
 import { Star, FileText, ArrowRight, Heart } from "lucide-react"
 import { PageHeader } from "@/components/common/PageHeader"
+import { ErrorState } from "@/components/common/ErrorState"
+import type { DocumentItem } from "@/types"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -13,9 +15,9 @@ import { downloadDocument } from "@/hooks/useDocuments"
 import { formatBytes } from "@/lib/utils"
 
 export default function FavoritesPage() {
-  const { data, isLoading } = useFavorites()
+  const { data, isLoading, isError, error, refetch, isFetching } = useFavorites()
   const toggle = useToggleFavorite()
-  const [previewFor, setPreviewFor] = useState<any>(null)
+  const [previewFor, setPreviewFor] = useState<DocumentItem | null>(null)
 
   return (
     <>
@@ -23,7 +25,10 @@ export default function FavoritesPage() {
       {isLoading && (
         <div className="space-y-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-2xl" />)}</div>
       )}
-      {!isLoading && (!data?.length) && (
+      {isError && !isLoading && (
+        <ErrorState title="Couldn't load your favorites" error={error} onRetry={() => refetch()} retrying={isFetching} />
+      )}
+      {!isLoading && !isError && (!data?.length) && (
         <Card className="flex flex-col items-center justify-center gap-3 p-16 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-muted">
             <Heart className="h-6 w-6 text-muted-foreground" />
@@ -47,9 +52,9 @@ export default function FavoritesPage() {
                       <Badge variant="outline" className="text-[10px]">{formatBytes(doc.size)}</Badge>
                     </div>
                   </div>
-                  {doc.tags?.length > 0 && (
+                  {!!doc.tags?.length && (
                     <div className="mt-1 flex flex-wrap gap-1">
-                      {doc.tags.map((t: string) => (
+                      {doc.tags.map((t) => (
                         <span key={t} className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">{t}</span>
                       ))}
                     </div>

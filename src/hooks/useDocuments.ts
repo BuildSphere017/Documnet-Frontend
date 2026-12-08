@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query"
 
 import { toast } from "sonner"
+import { getApiErrorMessage } from "@/lib/errors"
 
 import {
   documentService,
@@ -19,12 +20,14 @@ import {
 // ============================================================
 
 export function useDocuments(
-  params: ListDocumentsParams
+  params: ListDocumentsParams,
+  options: { enabled?: boolean } = {}
 ) {
   return useQuery({
     queryKey: ["documents", params],
     queryFn: () => documentService.list(params),
     placeholderData: keepPreviousData,
+    enabled: options.enabled ?? true,
   })
 }
 
@@ -61,11 +64,8 @@ export function useUploadDocument(
       )
     },
 
-    onError: (e: any) => {
-      toast.error(
-        e?.response?.data?.message ??
-          "Upload failed"
-      )
+    onError: (e: unknown) => {
+      toast.error(getApiErrorMessage(e, "Upload failed"))
     },
   })
 }
@@ -98,11 +98,8 @@ export function useDeleteDocument() {
       )
     },
 
-    onError: (e: any) => {
-      toast.error(
-        e?.response?.data?.message ??
-          "Couldn't delete"
-      )
+    onError: (e: unknown) => {
+      toast.error(getApiErrorMessage(e, "Couldn't delete"))
     },
   })
 }
@@ -161,24 +158,49 @@ export function useBulkUpload(
             r.status === "duplicate"
         ).length
 
+      const failed =
+        data.results.filter(
+          (r) => r.status === "failed"
+        )
+
       const parts: string[] = []
       if (uploaded) parts.push(`${uploaded} new`)
       if (versioned)
         parts.push(`${versioned} updated to new version`)
       if (dupes) parts.push(`${dupes} unchanged`)
 
-      toast.success(
-        parts.length
-          ? parts.join(", ")
-          : "Nothing to upload"
-      )
+      if (failed.length) {
+        // Never report success when some files did not make it
+        const names = failed
+          .slice(0, 5)
+          .map((r) => r.fileName)
+          .join(", ")
+        const more =
+          failed.length > 5
+            ? ` and ${failed.length - 5} more`
+            : ""
+
+        const summary = `${failed.length} of ${data.results.length} file${
+          data.results.length === 1 ? "" : "s"
+        } failed: ${names}${more}`
+
+        if (parts.length) {
+          toast.warning(`${parts.join(", ")}. ${summary}`)
+        } else {
+          toast.error(summary)
+        }
+        return
+      }
+
+      if (parts.length) {
+        toast.success(parts.join(", "))
+      } else {
+        toast.info("No files were uploaded")
+      }
     },
 
-    onError: (e: any) => {
-      toast.error(
-        e?.response?.data?.message ??
-          "Bulk upload failed"
-      )
+    onError: (e: unknown) => {
+      toast.error(getApiErrorMessage(e, "Bulk upload failed"))
     },
   })
 }
@@ -207,89 +229,10 @@ export function useReprocessDocument() {
       )
     },
 
-    onError: (e: any) => {
-      toast.error(
-        e?.response?.data?.message ??
-          "Couldn't re-process"
-      )
+    onError: (e: unknown) => {
+      toast.error(getApiErrorMessage(e, "Couldn't re-process"))
     },
   })
-}
-
-
-// ============================================================
-// PREVIEW DOCUMENT
-//
-// NORMAL DOCUMENTS PAGE BEHAVIOR
-//
-// Uses the normal signed URL and opens in a new browser tab.
-// DO NOT CHANGE THIS.
-// ============================================================
-
-export async function previewDocument(
-  id: string
-) {
-  try {
-    const {
-      url,
-    } =
-      await documentService.getPreviewUrl(
-        id
-      )
-
-    const popup =
-      window.open(
-        url,
-        "_blank",
-        "noopener,noreferrer"
-      )
-
-    // Popup blockers can prevent window.open().
-    if (!popup) {
-      window.location.href = url
-    }
-  } catch (error: any) {
-    toast.error(
-      error?.response?.data?.message ??
-        "Couldn't preview document"
-    )
-  }
-}
-
-
-// ============================================================
-// AI SEARCH PREVIEW DOCUMENT
-//
-// AI SEARCH ONLY
-//
-// Opens the document in the SAME TAB.
-// The browser's native PDF viewer handles the PDF.
-//
-// This does NOT affect the normal Documents page.
-// ============================================================
-
-export async function previewAiDocument(
-  id: string
-) {
-  try {
-    const {
-      url,
-    } =
-      await documentService.getPreviewUrl(
-        id
-      )
-
-    // Open in the current tab.
-    // For PDFs, the browser will show its native
-    // PDF viewer exactly like a normal PDF URL.
-    window.location.href = url
-
-  } catch (error: any) {
-    toast.error(
-      error?.response?.data?.message ??
-        "Couldn't preview document"
-    )
-  }
 }
 
 
@@ -329,11 +272,8 @@ export async function downloadDocument(
      */
     window.location.href = url
 
-  } catch (error: any) {
-    toast.error(
-      error?.response?.data?.message ??
-        "Couldn't download document"
-    )
+  } catch (error: unknown) {
+    toast.error(getApiErrorMessage(error, "Couldn't download document"))
   }
 }
 
@@ -379,11 +319,8 @@ export function useRevertVersion() {
       )
     },
 
-    onError: (e: any) => {
-      toast.error(
-        e?.response?.data?.message ??
-          "Couldn't restore that version"
-      )
+    onError: (e: unknown) => {
+      toast.error(getApiErrorMessage(e, "Couldn't restore that version"))
     },
   })
 }
@@ -407,10 +344,7 @@ export async function downloadDocumentVersion(
       )
 
     window.location.href = url
-  } catch (error: any) {
-    toast.error(
-      error?.response?.data?.message ??
-        "Couldn't download this version"
-    )
+  } catch (error: unknown) {
+    toast.error(getApiErrorMessage(error, "Couldn't download this version"))
   }
 }

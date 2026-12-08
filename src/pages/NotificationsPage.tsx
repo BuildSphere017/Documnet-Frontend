@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { motion } from "framer-motion"
 import { Bell, CheckCheck, FileText, Share2, UserPlus, Info } from "lucide-react"
 import { PageHeader } from "@/components/common/PageHeader"
+import { ErrorState } from "@/components/common/ErrorState"
 import { EmptyState } from "@/components/common/EmptyState"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -14,7 +15,7 @@ const iconFor = (type: string) =>
 
 export default function NotificationsPage() {
   const qc = useQueryClient()
-  const { data, isLoading } = useQuery({ queryKey: ["notifications"], queryFn: notificationService.list })
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({ queryKey: ["notifications"], queryFn: notificationService.list })
 
   const markAll = useMutation({
     mutationFn: () => notificationService.markAllRead(),
@@ -37,6 +38,8 @@ export default function NotificationsPage() {
 
       {isLoading ? (
         <div className="space-y-3">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-16 rounded-2xl" />)}</div>
+      ) : isError ? (
+        <ErrorState title="Couldn't load notifications" error={error} onRetry={() => refetch()} retrying={isFetching} />
       ) : !data?.items.length ? (
         <EmptyState icon={Bell} title="You're all caught up" description="New notifications will show up here." />
       ) : (

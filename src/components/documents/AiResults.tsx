@@ -1,5 +1,6 @@
-import { motion } from "framer-motion"
-import { Sparkles, Download } from "lucide-react"
+import type { FileKind } from "@/types"
+import { Link } from "react-router-dom"
+import { Sparkles, Download, MessageSquareText } from "lucide-react"
 
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -93,16 +94,17 @@ export function AiResults({
   return (
     <div className="mb-6 space-y-3">
       {data.results.map((r, i) => (
-        <motion.div
+        // CSS entrance (no framer-motion). Runs once when a result first
+        // mounts; a new search mounts new items. Skipped for reduced motion.
+        <div
           key={r.documentId}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: i * 0.04 }}
+          className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:fill-mode-both motion-safe:duration-300"
+          style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}
         >
           <Card className="p-4 transition-shadow hover:shadow-card">
             <div className="flex min-w-0 items-start gap-3">
               <FileTypeIcon
-                type={r.fileType as any}
+                type={r.fileType as FileKind}
                 className="h-10 w-10 shrink-0"
               />
 
@@ -133,7 +135,7 @@ export function AiResults({
                   …{r.matchedParagraph}…
                 </p>
 
-                <div className="mt-3">
+                <div className="mt-3 flex flex-wrap gap-2">
                   <Button
                     size="sm"
                     variant="outline"
@@ -142,11 +144,21 @@ export function AiResults({
                     <Download className="h-3.5 w-3.5" />
                     Open / Download
                   </Button>
+
+                  <Button asChild size="sm" variant="ghost" className="text-primary">
+                    <Link
+                      to={`/ai-search?${new URLSearchParams({ documentId: r.documentId, title: r.title })}`}
+                      aria-label={`Ask AI about ${r.title}`}
+                    >
+                      <MessageSquareText className="h-3.5 w-3.5" />
+                      Ask AI about this
+                    </Link>
+                  </Button>
                 </div>
               </div>
             </div>
           </Card>
-        </motion.div>
+        </div>
       ))}
     </div>
   )

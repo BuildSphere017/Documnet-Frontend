@@ -2,12 +2,12 @@
 import { api } from "@/lib/api"
 
 export const exportService = {
-  async getActivity(): Promise<any[]> {
+  async getActivity(): Promise<Record<string, unknown>[]> {
     const { data } = await api.get("/documents/export/activity")
     return data
   },
 
-  async getDocuments(): Promise<any[]> {
+  async getDocuments(): Promise<Record<string, unknown>[]> {
     const { data } = await api.get("/documents/export/documents")
     return data
   },

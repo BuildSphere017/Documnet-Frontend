@@ -4,3 +4,11 @@ dist-ssr
 *.local
 .env.local
 .DS_Store
+
+# Local environment (set VITE_API_URL in your hosting provider instead)
+.env
+.env.*
+!.env.example
+
+# TypeScript incremental build info
+*.tsbuildinfo

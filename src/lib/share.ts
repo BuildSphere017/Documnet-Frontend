@@ -19,8 +19,8 @@ export async function nativeShare({ title, text, url }: SharePayload) {
     try {
       await navigator.share({ title, text, url })
       return
-    } catch (err: any) {
-      if (err?.name === "AbortError") return // user cancelled — do nothing
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") return // user cancelled — do nothing
     }
   }
 
@@ -77,8 +77,8 @@ export async function shareFileDirectly(
       toast.dismiss(toastId)
       try {
         await navigator.share({ files: [file], title, text: title })
-      } catch (err: any) {
-        if (err?.name !== "AbortError") toast.error("Couldn't open the share sheet")
+      } catch (err: unknown) {
+        if (!(err instanceof Error && err.name === "AbortError")) toast.error("Couldn't open the share sheet")
       }
       return
     }

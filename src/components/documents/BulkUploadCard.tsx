@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/select"
 import { useBulkUpload } from "@/hooks/useDocuments"
 import { cn, formatBytes } from "@/lib/utils"
+import { BULK_UPLOAD_MAX_FILES, MAX_UPLOAD_MB } from "@/config/upload"
+import { filterUploadableFiles, UPLOAD_ACCEPT } from "./uploadFiles"
 
 /**
  * Multi-file upload card. Files whose name matches an existing
@@ -22,11 +24,17 @@ import { cn, formatBytes } from "@/lib/utils"
 export function BulkUploadCard({
   categories,
   folderId,
+  initialFiles,
+  embedded = false,
 }: {
   categories?: { id: string; name: string }[]
   folderId?: string
+  /** Already-validated files to start with (e.g. dropped on the page). */
+  initialFiles?: File[]
+  /** Render without the card frame, e.g. inside the upload sheet. */
+  embedded?: boolean
 }) {
-  const [files, setFiles] = useState<File[]>([])
+  const [files, setFiles] = useState<File[]>(() => initialFiles ?? [])
   const [categoryId, setCategoryId] = useState<string>("")
   const [dragging, setDragging] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
@@ -34,10 +42,22 @@ export function BulkUploadCard({
 
   const bulk = useBulkUpload((p) => setProgress(p))
 
+  // Check size and count up front: one oversized file would otherwise
+  // make the server reject the whole batch after it has been uploaded.
   const addFiles = (list: FileList | null) => {
     if (!list) return
-    const arr = Array.from(list)
-    setFiles((prev) => [...prev, ...arr].slice(0, 20))
+
+    const accepted = filterUploadableFiles(
+      Array.from(list),
+      BULK_UPLOAD_MAX_FILES - files.length,
+    )
+
+    if (accepted.length) {
+      setFiles((prev) => [...prev, ...accepted])
+    }
+
+    // Allow picking the same file again after removing it
+    if (inputRef.current) inputRef.current.value = ""
   }
 
   const submit = () => {
@@ -52,8 +72,14 @@ export function BulkUploadCard({
         folderId,
       },
       {
-        onSuccess: () => {
-          setFiles([])
+        onSuccess: (data) => {
+          // Keep failed files selected so the user can retry just those
+          const failed = new Set(
+            data.results
+              .filter((r) => r.status === "failed")
+              .map((r) => r.fileName),
+          )
+          setFiles((prev) => prev.filter((f) => failed.has(f.name)))
           setProgress(null)
         },
         onError: () => setProgress(null),
@@ -61,14 +87,18 @@ export function BulkUploadCard({
     )
   }
 
+  const Frame = embedded ? "div" : Card
+
   return (
-    <Card className="mb-6 p-5 sm:p-6">
-      <h2 className="mb-1 font-display text-base font-semibold">
-        Bulk upload
-      </h2>
+    <Frame className={embedded ? undefined : "mb-6 p-5 sm:p-6"}>
+      {!embedded && (
+        <h2 className="mb-1 font-display text-base font-semibold">
+          Bulk upload
+        </h2>
+      )}
 
       <p className="mb-4 text-xs text-muted-foreground">
-        Add up to 20 files at once. Each file's name becomes its title.
+        Add up to {BULK_UPLOAD_MAX_FILES} files at once, {MAX_UPLOAD_MB} MB each. Each file's name becomes its title.
         Re-uploading a file with the same name updates it as a new version;
         identical files are skipped.
       </p>
@@ -86,8 +116,17 @@ export function BulkUploadCard({
           addFiles(e.dataTransfer.files)
         }}
         onClick={() => inputRef.current?.click()}
+        role="button"
+        tabIndex={0}
+        aria-label="Choose files to upload, or drag and drop them here"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault()
+            inputRef.current?.click()
+          }
+        }}
         className={cn(
-          "flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-6 text-center transition-colors",
+          "flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-6 text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
           dragging
             ? "border-primary bg-primary/5"
             : "border-border hover:border-primary/40 hover:bg-muted/40",
@@ -98,7 +137,7 @@ export function BulkUploadCard({
           type="file"
           multiple
           className="hidden"
-          accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.zip,image/*,video/*"
+          accept={UPLOAD_ACCEPT}
           onChange={(e) => addFiles(e.target.files)}
         />
 
@@ -125,7 +164,7 @@ export function BulkUploadCard({
           <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-border p-2">
             {files.map((f, i) => (
               <div
-                key={i}
+                key={`${f.name}-${f.size}-${f.lastModified}-${i}`}
                 className="flex min-w-0 items-center gap-2 text-sm"
               >
                 <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -144,6 +183,7 @@ export function BulkUploadCard({
                     )
                   }
                   className="shrink-0 text-muted-foreground hover:text-destructive"
+                  aria-label={`Remove ${f.name}`}
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -192,6 +232,6 @@ export function BulkUploadCard({
           )}
         </div>
       )}
-    </Card>
+    </Frame>
   )
 }

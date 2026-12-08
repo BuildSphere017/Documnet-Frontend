@@ -1,14 +1,37 @@
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { Outlet } from "react-router-dom"
 import { Sidebar } from "./Sidebar"
 import { Topbar } from "./Topbar"
-import { CommandPalette } from "./CommandPalette"
 import { AIAssistant } from "./AIAssistant"
 import { Sheet, SheetContent } from "@/components/ui/sheet"
+
+const SIDEBAR_KEY = "makphalt:sidebar-collapsed"
+
+// cmdk is only needed once someone opens the palette (Ctrl/⌘K), so it
+// loads on demand instead of shipping in the main bundle.
+const CommandPalette = lazy(() =>
+  import("./CommandPalette").then((m) => ({ default: m.CommandPalette })),
+)
 
 export function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [commandOpen, setCommandOpen] = useState(false)
+  // Mount the palette on first open, then keep it mounted for its
+  // close animation and instant re-opens.
+  const [commandLoaded, setCommandLoaded] = useState(false)
+  if (commandOpen && !commandLoaded) setCommandLoaded(true)
+
+  // Desktop icon-only sidebar, remembered between visits
+  const [collapsed, setCollapsed] = useState(
+    () => localStorage.getItem(SIDEBAR_KEY) === "1",
+  )
+
+  const toggleCollapsed = () => {
+    setCollapsed((c) => {
+      localStorage.setItem(SIDEBAR_KEY, c ? "0" : "1")
+      return !c
+    })
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -26,11 +49,11 @@ export function AppLayout() {
   }, [])
 
   return (
-    <div className="relative flex h-screen overflow-hidden gradient-bg">
+    <div className="relative flex h-screen overflow-hidden bg-background">
 
       {/* Desktop Sidebar */}
       <div className="hidden lg:block">
-        <Sidebar />
+        <Sidebar collapsed={collapsed} onToggleCollapse={toggleCollapsed} />
       </div>
 
       {/* Mobile Sidebar */}
@@ -57,7 +80,6 @@ export function AppLayout() {
 
         <Topbar
           onOpenSidebar={() => setSidebarOpen(true)}
-          onOpenCommand={() => setCommandOpen(true)}
         />
 
         <main className="flex-1 overflow-y-auto">
@@ -69,10 +91,14 @@ export function AppLayout() {
       </div>
 
       {/* Command Palette */}
-      <CommandPalette
-        open={commandOpen}
-        onOpenChange={setCommandOpen}
-      />
+      {commandLoaded && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={commandOpen}
+            onOpenChange={setCommandOpen}
+          />
+        </Suspense>
+      )}
 
       {/* AI Assistant */}
       <AIAssistant />

@@ -1,4 +1,3 @@
-import { motion } from "framer-motion"
 import type { LucideIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 
@@ -22,10 +21,9 @@ const accents: Record<NonNullable<StatCardProps["accent"]>, { chip: string; glow
 export function StatCard({ label, value, icon: Icon, hint, trend, accent = "primary", index = 0 }: StatCardProps) {
   const a = accents[accent]
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 14 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.06, ease: [0.22, 1, 0.36, 1] }}
+    <div
+      className="animate-in fade-in-0 slide-in-from-bottom-3 fill-mode-both duration-500 ease-out"
+      style={{ animationDelay: `${index * 60}ms` }}
     >
       <div className="kpi-card group relative overflow-hidden p-5">
         <div className="flex items-start justify-between">
@@ -47,6 +45,6 @@ export function StatCard({ label, value, icon: Icon, hint, trend, accent = "prim
           {hint && <div className="mt-0.5 text-xs text-muted-foreground">{hint}</div>}
         </div>
       </div>
-    </motion.div>
+    </div>
   )
 }

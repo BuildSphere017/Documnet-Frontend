@@ -2,8 +2,7 @@ import { useState } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
-import { useNavigate, useLocation } from "react-router-dom"
-import { motion } from "framer-motion"
+import { Navigate, useNavigate, useLocation } from "react-router-dom"
 import {
   Loader2,
   Eye,
@@ -14,6 +13,8 @@ import {
   ShieldCheck,
 } from "lucide-react"
 import { toast } from "sonner"
+import { isAxiosError } from "axios"
+import { getApiErrorMessage } from "@/lib/errors"
 import { useAuth } from "@/context/AuthContext"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -69,11 +70,10 @@ export default function LoginPage() {
 
       toast.success("Signed in")
       navigate(to, { replace: true })
-    } catch (err: any) {
-      if (err?.response) {
+    } catch (err: unknown) {
+      if (isAxiosError(err) && err.response) {
         toast.error(
-          err.response.data?.message ??
-            "That username or password didn't match",
+          getApiErrorMessage(err, "That username or password didn't match"),
         )
       } else {
         toast.error(
@@ -84,7 +84,7 @@ export default function LoginPage() {
   }
 
   if (user) {
-    return null
+    return <Navigate to="/" replace />
   }
 
   return (
@@ -118,15 +118,10 @@ export default function LoginPage() {
 
           <div className="space-y-1">
             {capabilities.map((c, i) => (
-              <motion.div
+              <div
                 key={c.title}
-                initial={{ opacity: 0, x: -14 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{
-                  delay: 0.25 + i * 0.12,
-                  ease: [0.22, 1, 0.36, 1],
-                }}
-                className="group flex items-start gap-4 rounded-xl px-2 py-3 transition-colors hover:bg-white/[0.04]"
+                style={{ animationDelay: `${250 + i * 120}ms` }}
+                className="animate-in fade-in-0 slide-in-from-left-3 fill-mode-both duration-500 ease-out group flex items-start gap-4 rounded-xl px-2 py-3 transition-colors hover:bg-white/[0.04]"
               >
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white transition-colors group-hover:border-primary/40 group-hover:text-primary">
                   <c.icon className="h-[18px] w-[18px]" />
@@ -140,18 +135,15 @@ export default function LoginPage() {
                     {c.desc}
                   </p>
                 </div>
-              </motion.div>
+              </div>
             ))}
           </div>
         </div>
       </div>
 
       <div className="relative flex items-center justify-center border-l border-border bg-white px-6 py-12 text-foreground">
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ ease: [0.22, 1, 0.36, 1] }}
-          className="w-full max-w-[22rem]"
+        <div
+          className="w-full max-w-[22rem] animate-in fade-in-0 slide-in-from-bottom-4 duration-500 ease-out"
         >
           <div className="mb-10 lg:hidden">
             <img src={logo} alt="MAKPHALT DMS" className="h-10 w-auto" />
@@ -239,7 +231,7 @@ export default function LoginPage() {
               )}
             </Button>
           </form>
-        </motion.div>
+        </div>
       </div>
     </div>
   )

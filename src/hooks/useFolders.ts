@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query"
 
 import { toast } from "sonner"
+import { getApiErrorMessage } from "@/lib/errors"
 
 import {
   folderService,
@@ -37,10 +38,9 @@ export function useCreateFolder() {
       )
     },
 
-    onError: (e: any) => {
+    onError: (e: unknown) => {
       toast.error(
-        e?.response?.data?.message ??
-          "Couldn't create folder"
+        getApiErrorMessage(e, "Couldn't create folder")
       )
     },
   })
@@ -65,10 +65,9 @@ export function useRenameFolder() {
       toast.success("Folder renamed")
     },
 
-    onError: (e: any) => {
+    onError: (e: unknown) => {
       toast.error(
-        e?.response?.data?.message ??
-          "Couldn't rename folder"
+        getApiErrorMessage(e, "Couldn't rename folder")
       )
     },
   })
@@ -87,10 +86,9 @@ export function useDeleteFolder() {
       toast.success("Folder deleted")
     },
 
-    onError: (e: any) => {
+    onError: (e: unknown) => {
       toast.error(
-        e?.response?.data?.message ??
-          "Couldn't delete folder"
+        getApiErrorMessage(e, "Couldn't delete folder")
       )
     },
   })
@@ -130,10 +128,9 @@ export function useMoveDocument() {
       )
     },
 
-    onError: (e: any) => {
+    onError: (e: unknown) => {
       toast.error(
-        e?.response?.data?.message ??
-          "Couldn't move document"
+        getApiErrorMessage(e, "Couldn't move document")
       )
     },
   })

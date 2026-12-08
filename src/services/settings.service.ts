@@ -10,7 +10,8 @@ export interface SystemInfo {
 
 export const settingsService = {
   async profile(): Promise<Profile> { return (await api.get<Profile>("/settings/profile")).data },
-  async updateProfile(data: { fullName?: string; email?: string; department?: string }): Promise<Profile> {
+  // Department is admin-managed (it controls permissions), so it is not editable here
+  async updateProfile(data: { fullName?: string; email?: string }): Promise<Profile> {
     return (await api.patch<Profile>("/settings/profile", data)).data
   },
   async changePassword(currentPassword: string, newPassword: string) {

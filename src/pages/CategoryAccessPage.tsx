@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import { ErrorState } from "@/components/common/ErrorState"
 import {
   Check,
   ChevronDown,
@@ -29,7 +30,7 @@ interface CategoryAccessCategory {
 }
 
 export default function CategoryAccessPage() {
-  const { data, isLoading, isError } = useCategoryAccess()
+  const { data, isLoading, isError, error, refetch, isFetching } = useCategoryAccess()
   const updateCategoryAccess = useUpdateCategoryAccess()
 
   const [expandedUsers, setExpandedUsers] = useState<Set<string>>(
@@ -44,8 +45,14 @@ export default function CategoryAccessPage() {
   const [categorySearch, setCategorySearch] = useState("")
   const [savingUserId, setSavingUserId] = useState<string | null>(null)
 
-  const users = (data?.users ?? []) as CategoryAccessUser[]
-  const categories = (data?.categories ?? []) as CategoryAccessCategory[]
+  const users = useMemo(
+    () => (data?.users ?? []) as CategoryAccessUser[],
+    [data?.users],
+  )
+  const categories = useMemo(
+    () => (data?.categories ?? []) as CategoryAccessCategory[],
+    [data?.categories],
+  )
 
   const filteredUsers = useMemo(() => {
     const search = userSearch.trim().toLowerCase()
@@ -177,17 +184,12 @@ export default function CategoryAccessPage() {
 
   if (isError) {
     return (
-      <div className="rounded-xl border bg-card p-8 text-center">
-        <ShieldCheck className="mx-auto mb-3 h-10 w-10 text-destructive" />
-
-        <h2 className="text-lg font-semibold">
-          Unable to load category access
-        </h2>
-
-        <p className="mt-1 text-sm text-muted-foreground">
-          Please refresh the page and try again.
-        </p>
-      </div>
+      <ErrorState
+        title="Unable to load category access"
+        error={error}
+        onRetry={() => refetch()}
+        retrying={isFetching}
+      />
     )
   }
 

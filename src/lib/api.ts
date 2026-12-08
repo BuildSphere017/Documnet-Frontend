@@ -1,23 +1,49 @@
 import axios from "axios"
 
-const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:4000/api"
-export const TOKEN_KEY = "dms.accessToken"
+const configuredUrl = import.meta.env.VITE_API_URL as string | undefined
 
-export const api = axios.create({ baseURL: API_URL, withCredentials: true })
+if (!configuredUrl && import.meta.env.PROD) {
+  // A production build without VITE_API_URL would silently call localhost.
+  // In production this should be "/api" (proxied to the backend by vercel.json).
+  console.error(
+    "[config] VITE_API_URL is not set — API calls will go to http://localhost:4000/api"
+  )
+}
 
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem(TOKEN_KEY)
-  if (token) config.headers.Authorization = `Bearer ${token}`
-  return config
+const API_URL = configuredUrl || "http://localhost:4000/api"
+
+/** Token key used by older builds; removed on startup (sessions now use an httpOnly cookie). */
+const LEGACY_TOKEN_KEY = "dms.accessToken"
+try {
+  localStorage.removeItem(LEGACY_TOKEN_KEY)
+} catch {
+  // storage unavailable — nothing to clean up
+}
+
+export const api = axios.create({
+  baseURL: API_URL,
+  // The session lives in an httpOnly cookie set by the backend.
+  withCredentials: true,
+  headers: {
+    // Required by the backend for state-changing cookie-authenticated requests (CSRF check).
+    "X-Requested-With": "makphalt",
+  },
 })
 
 api.interceptors.response.use(
   (res) => res,
   (error) => {
     const status = error.response?.status
-    if (status === 401 && !window.location.pathname.startsWith("/login")) {
-      localStorage.removeItem(TOKEN_KEY)
-      window.location.href = "/login"
+    const url: string = error.config?.url ?? ""
+    // The startup session check (/auth/me) is expected to 401 when signed out.
+    if (
+      status === 401 &&
+      !url.endsWith("/auth/me") &&
+      !window.location.pathname.startsWith("/login")
+    ) {
+      // Session expired or revoked: start fresh at login.
+      // The full page load also discards any cached data from this session.
+      window.location.replace("/login")
     }
     return Promise.reject(error)
   }

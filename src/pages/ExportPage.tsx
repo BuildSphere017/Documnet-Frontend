@@ -13,10 +13,14 @@ import { Button } from "@/components/ui/button"
 import { exportService } from "@/services/export.service"
 import { toast } from "sonner"
 import { useAuth } from "@/context/AuthContext"
-import * as XLSX from "xlsx"
+type ExportRow = Record<string, unknown>
 
-function downloadAsExcel(
-  data: any[],
+/**
+ * The spreadsheet library is large, so it is only downloaded
+ * when the user actually exports something.
+ */
+async function downloadAsExcel(
+  data: ExportRow[],
   sheetName: string,
   filename: string,
 ) {
@@ -24,6 +28,8 @@ function downloadAsExcel(
     toast.error("No data to export")
     return
   }
+
+  const XLSX = await import("xlsx")
 
   const workbook = XLSX.utils.book_new()
   const worksheet = XLSX.utils.json_to_sheet(data)
@@ -70,7 +76,7 @@ export default function ExportPage() {
     try {
       const data = await exportService.getActivity()
 
-      downloadAsExcel(
+      await downloadAsExcel(
         data,
         "Activity Log",
         `activity_log_${new Date().toISOString().slice(0, 10)}.xlsx`,
@@ -88,7 +94,7 @@ export default function ExportPage() {
     try {
       const data = await exportService.getDocuments()
 
-      downloadAsExcel(
+      await downloadAsExcel(
         data,
         "Documents",
         `documents_${new Date().toISOString().slice(0, 10)}.xlsx`,

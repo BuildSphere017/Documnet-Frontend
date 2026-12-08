@@ -6,6 +6,7 @@ import { useQuery, useMutation } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Loader2, User, Lock, Cpu, Sun, Moon, Monitor, Check } from "lucide-react"
 import { PageHeader } from "@/components/common/PageHeader"
+import { ErrorState } from "@/components/common/ErrorState"
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -16,11 +17,11 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { settingsService } from "@/services/settings.service"
 import { useTheme } from "@/context/ThemeProvider"
 import { cn } from "@/lib/utils"
+import { getApiErrorMessage } from "@/lib/errors"
 
 const profileSchema = z.object({
   fullName: z.string().min(2, "Enter your name"),
   email: z.string().email("Invalid email").optional().or(z.literal("")),
-  department: z.string().optional(),
 })
 const pwSchema = z.object({
   currentPassword: z.string().min(1, "Enter your current password"),
@@ -48,27 +49,32 @@ export default function SettingsPage() {
 }
 
 function ProfileTab() {
-  const { data, isLoading } = useQuery({ queryKey: ["profile"], queryFn: settingsService.profile })
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({ queryKey: ["profile"], queryFn: settingsService.profile })
   const { register, handleSubmit, reset, formState: { errors } } = useForm<z.infer<typeof profileSchema>>({ resolver: zodResolver(profileSchema) })
-  useEffect(() => { if (data) reset({ fullName: data.fullName, email: data.email ?? "", department: data.department ?? "" }) }, [data, reset])
+  useEffect(() => { if (data) reset({ fullName: data.fullName, email: data.email ?? "" }) }, [data, reset])
 
   const save = useMutation({
     mutationFn: (v: z.infer<typeof profileSchema>) => settingsService.updateProfile({ ...v, email: v.email || undefined }),
     onSuccess: () => toast.success("Profile updated"),
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? "Couldn't update"),
+    onError: (e: unknown) => toast.error(getApiErrorMessage(e, "Couldn't update")),
   })
 
   if (isLoading) return <Skeleton className="h-72 rounded-2xl" />
+  if (isError) return <div className="max-w-2xl"><ErrorState compact title="Couldn't load your profile" error={error} onRetry={() => refetch()} retrying={isFetching} /></div>
 
   return (
     <Card className="max-w-2xl shadow-card">
       <CardHeader><CardTitle className="text-base">Your profile</CardTitle><CardDescription>Username <span className="font-medium text-foreground">{data?.username}</span> · role <Badge variant="muted">{data?.role}</Badge></CardDescription></CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit((v) => save.mutate(v))} className="space-y-4">
-          <div className="space-y-1.5"><Label>Full name</Label><Input {...register("fullName")} />{errors.fullName && <p className="text-xs text-destructive">{errors.fullName.message}</p>}</div>
+          <div className="space-y-1.5"><Label htmlFor="profile-fullname">Full name</Label><Input id="profile-fullname" {...register("fullName")} />{errors.fullName && <p className="text-xs text-destructive">{errors.fullName.message}</p>}</div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5"><Label>Email</Label><Input type="email" {...register("email")} />{errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}</div>
-            <div className="space-y-1.5"><Label>Department</Label><Input {...register("department")} /></div>
+            <div className="space-y-1.5"><Label htmlFor="profile-email">Email</Label><Input id="profile-email" type="email" {...register("email")} />{errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}</div>
+            <div className="space-y-1.5">
+              <Label htmlFor="profile-department">Department</Label>
+              <Input id="profile-department" value={data?.department || "—"} readOnly disabled aria-describedby="profile-department-hint" />
+              <p id="profile-department-hint" className="text-xs text-muted-foreground">Set by an administrator.</p>
+            </div>
           </div>
           <Button type="submit" disabled={save.isPending}>{save.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Save changes</Button>
         </form>
@@ -82,15 +88,15 @@ function SecurityTab() {
   const change = useMutation({
     mutationFn: (v: z.infer<typeof pwSchema>) => settingsService.changePassword(v.currentPassword, v.newPassword),
     onSuccess: () => { toast.success("Password changed"); reset() },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? "Couldn't change password"),
+    onError: (e: unknown) => toast.error(getApiErrorMessage(e, "Couldn't change password")),
   })
   return (
     <Card className="max-w-2xl shadow-card">
       <CardHeader><CardTitle className="text-base">Change password</CardTitle><CardDescription>Use at least 8 characters.</CardDescription></CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit((v) => change.mutate(v))} className="space-y-4">
-          <div className="space-y-1.5"><Label>Current password</Label><Input type="password" {...register("currentPassword")} />{errors.currentPassword && <p className="text-xs text-destructive">{errors.currentPassword.message}</p>}</div>
-          <div className="space-y-1.5"><Label>New password</Label><Input type="password" {...register("newPassword")} />{errors.newPassword && <p className="text-xs text-destructive">{errors.newPassword.message}</p>}</div>
+          <div className="space-y-1.5"><Label htmlFor="pw-current">Current password</Label><Input id="pw-current" type="password" autoComplete="current-password" {...register("currentPassword")} />{errors.currentPassword && <p className="text-xs text-destructive">{errors.currentPassword.message}</p>}</div>
+          <div className="space-y-1.5"><Label htmlFor="pw-new">New password</Label><Input id="pw-new" type="password" autoComplete="new-password" {...register("newPassword")} />{errors.newPassword && <p className="text-xs text-destructive">{errors.newPassword.message}</p>}</div>
           <Button type="submit" disabled={change.isPending}>{change.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Update password</Button>
         </form>
       </CardContent>
@@ -124,8 +130,9 @@ function AppearanceTab() {
 }
 
 function SystemTab() {
-  const { data, isLoading } = useQuery({ queryKey: ["system"], queryFn: settingsService.system })
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({ queryKey: ["system"], queryFn: settingsService.system })
   if (isLoading) return <Skeleton className="h-56 rounded-2xl" />
+  if (isError) return <div className="max-w-2xl"><ErrorState compact error={error} onRetry={() => refetch()} retrying={isFetching} /></div>
   const rows = [
     { label: "AI provider", value: data?.aiProvider, badge: true },
     { label: "Storage bucket", value: data?.storageBucket },

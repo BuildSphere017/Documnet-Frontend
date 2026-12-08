@@ -5,6 +5,7 @@ import { z } from "zod"
 import { motion } from "framer-motion"
 import { Users as UsersIcon, UserPlus, Loader2, KeyRound, Ban, CircleCheck, Trash2 } from "lucide-react"
 import { PageHeader } from "@/components/common/PageHeader"
+import { ErrorState } from "@/components/common/ErrorState"
 import { EmptyState } from "@/components/common/EmptyState"
 import { ConfirmDialog } from "@/components/common/ConfirmDialog"
 import { Card } from "@/components/ui/card"
@@ -39,7 +40,7 @@ type FormValues = z.infer<typeof schema>
 export default function UsersPage() {
   const { data: categories } = useCategories()
   const { data: departments } = useDepartments()
-  const { data: users, isLoading } = useUsers()
+  const { data: users, isLoading, isError, error, refetch, isFetching } = useUsers()
   const createUser = useCreateUser()
   const actions = useUserActions()
 
@@ -63,7 +64,7 @@ export default function UsersPage() {
     )
   }
 
-  const roleBadge = (r: string) =>
+  const roleBadge = (r: string): "flame" | "default" | "muted" =>
     r === "ADMIN" ? "flame" : r === "MANAGER" ? "default" : "muted"
 
   const roleLabel = (r: string) =>
@@ -165,6 +166,8 @@ export default function UsersPage() {
       {/* List */}
       {isLoading ? (
         <div className="space-y-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-20 rounded-2xl" />)}</div>
+      ) : isError ? (
+        <ErrorState title="Couldn't load users" error={error} onRetry={() => refetch()} retrying={isFetching} />
       ) : !users?.length ? (
         <EmptyState icon={UsersIcon} title="No users yet" description="Create your first user above." />
       ) : (
@@ -181,11 +184,11 @@ export default function UsersPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="font-semibold">{u.fullName}</p>
-                      <Badge variant={roleBadge(u.role) as any}>{roleLabel(u.role)}</Badge>
-                      {(u as any).dept && (
+                      <Badge variant={roleBadge(u.role)}>{roleLabel(u.role)}</Badge>
+                      {u.dept && (
                         <Badge variant="outline" className="gap-1">
-                          <span className="h-1.5 w-1.5 rounded-full" style={{ background: (u as any).dept.color }} />
-                          {(u as any).dept.name}
+                          <span className="h-1.5 w-1.5 rounded-full" style={{ background: u.dept.color ?? undefined }} />
+                          {u.dept.name}
                         </Badge>
                       )}
                       <Badge variant={u.status === "ACTIVE" ? "success" : "muted"}>{u.status.toLowerCase()}</Badge>

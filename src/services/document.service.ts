@@ -1,12 +1,60 @@
 import { api } from "@/lib/api"
-import type { DocumentItem, Paginated } from "@/types"
+import type { DocKind, DocumentItem, Paginated } from "@/types"
 
 export interface ListDocumentsParams {
   q?: string
   categoryId?: string
   folderId?: string
+  tagId?: string
+  /** Only pinned documents. */
+  pinned?: boolean
+  fileType?: DocumentItem["fileType"]
+  status?: DocumentItem["status"]
+  /* Structured key-field filters. */
+  docKind?: DocKind
+  party?: string
+  referenceNumber?: string
+  /** YYYY-MM-DD */
+  dateFrom?: string
+  /** YYYY-MM-DD */
+  dateTo?: string
+  amountMin?: number
+  amountMax?: number
+  sortBy?: DocumentSortKey
+  sortDir?: "asc" | "desc"
   page?: number
   pageSize?: number
+}
+
+/** Columns the API can sort the documents list by. */
+export type DocumentSortKey =
+  | "title"
+  | "createdAt"
+  | "size"
+  | "fileType"
+  | "status"
+  | "category"
+  | "folder"
+  | "uploadedBy"
+  | "documentDate"
+  | "amount"
+  | "partyName"
+
+/** Public info about a shared document (share page, no login). */
+export interface SharedDocumentInfo {
+  title: string
+  fileName: string
+  fileType: DocumentItem["fileType"]
+  mimeType: string
+  size: number
+  expiresAt: string | null
+  passwordProtected: boolean
+}
+
+export interface SharedDocumentAccess {
+  url: string
+  fileName: string
+  expiresInSeconds: number
 }
 
 export interface UploadDocumentPayload {
@@ -45,6 +93,13 @@ export interface DocumentVersions {
   title: string
   current: DocumentVersionEntry
   history: DocumentVersionEntry[]
+}
+
+export interface BulkUploadResult {
+  fileName: string
+  status: "uploaded" | "versioned" | "duplicate" | "failed"
+  title?: string
+  version?: number
 }
 
 export const documentService = {
@@ -181,11 +236,7 @@ export const documentService = {
     onProgress?: (pct: number) => void
   ): Promise<{
     total: number
-    results: {
-      fileName: string
-      status: string
-      title?: string
-    }[]
+    results: BulkUploadResult[]
   }> {
     const form = new FormData()
 
@@ -241,6 +292,27 @@ export const documentService = {
         payload
       )
 
+    return data
+  },
+
+  // ─────────────────────────────────────────────
+  // PUBLIC SHARE LINK (no login)
+  // ─────────────────────────────────────────────
+  async getShared(token: string): Promise<SharedDocumentInfo> {
+    const { data } = await api.get<SharedDocumentInfo>(
+      `/share/${encodeURIComponent(token)}`
+    )
+    return data
+  },
+
+  async accessShared(
+    token: string,
+    payload: { password?: string; download?: boolean }
+  ): Promise<SharedDocumentAccess> {
+    const { data } = await api.post<SharedDocumentAccess>(
+      `/share/${encodeURIComponent(token)}/access`,
+      payload
+    )
     return data
   },
 

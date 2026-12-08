@@ -1,1494 +1,902 @@
-import { useState, useCallback, useRef, useMemo } from "react"
-import { useSearchParams } from "react-router-dom"
-import { useForm } from "react-hook-form"
-import { zodResolver } from "@hookform/resolvers/zod"
-import { z } from "zod"
-import { motion } from "framer-motion"
-
-import {
-  FileText,
-  FolderOpen,
-  UploadCloud,
-  Search as SearchIcon,
-  Loader2,
-  Download,
-  Trash2,
-  X,
-  Filter,
-  Sparkles,
-  Loader2 as Spin,
-  Eye,
-  RefreshCw,
-  Star,
-  Tag,
-  History,
-} from "lucide-react"
-
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useNavigate, useSearchParams } from "react-router-dom"
+import { FileText, FolderOpen, SearchX, UploadCloud } from "lucide-react"
 import { toast } from "sonner"
 
-import { PageHeader } from "@/components/common/PageHeader"
 import { PreviewModal } from "@/components/common/PreviewModal"
 import { EmptyState } from "@/components/common/EmptyState"
+import { ErrorState } from "@/components/common/ErrorState"
 import { ConfirmDialog } from "@/components/common/ConfirmDialog"
-import { FileTypeIcon } from "@/components/common/FileTypeIcon"
 import { VersionHistoryDialog } from "@/components/documents/VersionHistoryDialog"
 import { AiResults } from "@/components/documents/AiResults"
-import { BulkUploadCard } from "@/components/documents/BulkUploadCard"
 import { TagEditDialog } from "@/components/documents/TagEditDialog"
+import { ShareDialog } from "@/components/documents/ShareDialog"
 import { MoveDocumentDialog } from "@/components/documents/MoveDocumentDialog"
-
-import { Card } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
-import { Progress } from "@/components/ui/progress"
-import { SegmentedControl } from "@/components/common/SegmentedControl"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Badge } from "@/components/ui/badge"
-
+import { UploadSheet } from "@/components/documents/UploadSheet"
+import { DocumentFilters } from "@/components/documents/DocumentFilters"
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+  DocumentGrid,
+  DocumentGridSkeleton,
+} from "@/components/documents/DocumentGrid"
+import {
+  DocumentTable,
+  DocumentTableSkeleton,
+} from "@/components/documents/DocumentTable"
+import { DocumentDetailPanel } from "@/components/documents/DocumentDetailPanel"
+import { BulkActionBar } from "@/components/documents/BulkActionBar"
+import {
+  filterUploadableFiles,
+  isFileDrag,
+} from "@/components/documents/uploadFiles"
+import type {
+  DocumentActions,
+  DocumentFileKindFilter,
+  DocumentStatusFilter,
+  DocumentView,
+} from "@/components/documents/documentActions"
+
+import { Button } from "@/components/ui/button"
 
 import { useCategories } from "@/hooks/useCategories"
-
+import { useTags } from "@/hooks/useTags"
 import {
   useDocuments,
-  useUploadDocument,
   useDeleteDocument,
   useReprocessDocument,
   downloadDocument,
 } from "@/hooks/useDocuments"
-
-import {
-  useFavorites,
-  useToggleFavorite,
-} from "@/hooks/useFavorites"
-
+import { useFavorites, useToggleFavorite } from "@/hooks/useFavorites"
+import { useTogglePin } from "@/hooks/usePin"
 import { useAiSearch } from "@/hooks/useAiSearch"
-import { useAuth } from "@/context/AuthContext"
 import { useDebounce } from "@/hooks/useDebounce"
-
+import { useFolderNames } from "@/hooks/useFolderNames"
+import { useAuth } from "@/context/AuthContext"
 import {
-  formatBytes,
-  timeAgo,
-  cn,
-} from "@/lib/utils"
+  documentService,
+  type DocumentSortKey,
+} from "@/services/document.service"
+import { cn } from "@/lib/utils"
 
-import type { DocumentItem } from "@/types"
-
-
-/* =========================================================
-   CONSTANTS
-========================================================= */
-
-const MAX_MB = 25
+import type { DocKind, DocumentItem } from "@/types"
+import { DOC_KIND_VALUES } from "@/components/documents/keyFields"
 
 
-/* =========================================================
-   FORM SCHEMA
-========================================================= */
+const PAGE_SIZE = 24
 
-const schema = z.object({
-  title: z.string().min(1, "Enter a title"),
-  keyword: z.string().optional(),
-  categoryId: z.string().optional(),
-  description: z.string().optional(),
-})
+const FILE_TYPE_VALUES = [
+  "PDF",
+  "DOCX",
+  "XLSX",
+  "PPT",
+  "IMAGE",
+  "VIDEO",
+  "ZIP",
+  "OTHER",
+] as const satisfies readonly DocumentItem["fileType"][]
 
-type FormValues = z.infer<typeof schema>
+const STATUS_VALUES = [
+  "PROCESSING",
+  "READY",
+  "FAILED",
+] as const satisfies readonly DocumentItem["status"][]
 
+const SORT_KEYS = [
+  "title",
+  "createdAt",
+  "size",
+  "fileType",
+  "status",
+  "category",
+  "folder",
+  "uploadedBy",
+  "documentDate",
+  "amount",
+  "partyName",
+] as const satisfies readonly DocumentSortKey[]
 
-/* =========================================================
-   DOCUMENTS PAGE
-========================================================= */
+/** Returns the URL value if it is one of the allowed options. */
+function parseOption<T extends string>(
+  value: string | null,
+  options: readonly T[],
+): T | undefined {
+  return options.find((o) => o === value)
+}
+const VIEW_STORAGE_KEY = "dms.documents.view"
+
+function readStoredView(): DocumentView {
+  try {
+    return localStorage.getItem(VIEW_STORAGE_KEY) === "list" ? "list" : "grid"
+  } catch {
+    return "grid"
+  }
+}
+
+/** True when a keyboard shortcut should be ignored (user is typing). */
+function isTypingTarget(target: EventTarget | null) {
+  const el = target as HTMLElement | null
+  if (!el) return false
+  const tag = el.tagName
+  return (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    el.isContentEditable
+  )
+}
+
 
 export default function DocumentsPage() {
-
   const { user, hasRole } = useAuth()
+  const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
 
-  const [searchParams] = useSearchParams()
-
-  const currentFolderId =
-    searchParams.get("folderId") || undefined
+  const currentFolderId = searchParams.get("folderId") || undefined
+  const categoryFilter = searchParams.get("categoryId") || "all"
+  const urlSearch = searchParams.get("search") ?? ""
+  const pinnedOnly = searchParams.get("pinned") === "true"
+  const tagFilter = searchParams.get("tag") || "all"
+  const fileType = parseOption(
+    searchParams.get("type"),
+    FILE_TYPE_VALUES,
+  ) ?? "all"
+  const status = parseOption(
+    searchParams.get("status"),
+    STATUS_VALUES,
+  ) ?? "all"
+  const docKind = parseOption(searchParams.get("kind"), DOC_KIND_VALUES) ?? "all"
+  const sortBy = parseOption(searchParams.get("sort"), SORT_KEYS)
+  const sortDir: "asc" | "desc" | undefined = sortBy
+    ? searchParams.get("dir") === "asc"
+      ? "asc"
+      : "desc"
+    : undefined
 
   const isAdmin = hasRole("ADMIN")
-  const isCRM = user?.department?.trim().toUpperCase() === "CRM"
+  const isCRM =
+    user?.department?.trim().toUpperCase() === "CRM" ||
+    user?.dept?.name?.trim().toUpperCase() === "CRM"
   const canUpload = isAdmin || isCRM
 
   const { data: categories } = useCategories()
+  const { data: tags } = useTags()
 
+  /* ---------------------------------------------------------
+     URL-backed helpers
+  --------------------------------------------------------- */
 
-  /* =======================================================
-     SEARCH / FILTER STATE
-  ======================================================= */
+  const updateParams = useCallback(
+    (changes: Record<string, string | null>) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          for (const [key, value] of Object.entries(changes)) {
+            if (value === null || value === "") next.delete(key)
+            else next.set(key, value)
+          }
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setSearchParams],
+  )
 
-  const [search, setSearch] = useState("")
+  /* ---------------------------------------------------------
+     SEARCH / FILTERS
+  --------------------------------------------------------- */
 
+  const [search, setSearch] = useState(urlSearch)
   const debounced = useDebounce(search, 350)
 
-  const [categoryFilter, setCategoryFilter] =
-    useState<string>("all")
+  // Keep the box in sync when the URL changes from outside (e.g. the
+  // dashboard search navigates here with ?search=...).
+  const [seenUrlSearch, setSeenUrlSearch] = useState(urlSearch)
+  if (seenUrlSearch !== urlSearch) {
+    setSeenUrlSearch(urlSearch)
+    if (urlSearch !== debounced) setSearch(urlSearch)
+  }
 
-  const [page, setPage] = useState(1)
+  // Write the debounced search back to the URL so refresh/back keep it.
+  useEffect(() => {
+    if (debounced !== urlSearch) updateParams({ search: debounced || null })
+    // Only react to the debounced value changing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debounced])
+
+  const setFileType = (v: DocumentFileKindFilter) =>
+    updateParams({ type: v === "all" ? null : v })
+  const setStatus = (v: DocumentStatusFilter) =>
+    updateParams({ status: v === "all" ? null : v })
+  const setDocKind = (v: DocKind | "all") =>
+    updateParams({ kind: v === "all" ? null : v })
+  const setSort = (
+    next: { key: DocumentSortKey; dir: "asc" | "desc" } | null,
+  ) =>
+    updateParams({
+      sort: next?.key ?? null,
+      dir: next ? next.dir : null,
+    })
+
+  const [view, setViewState] = useState<DocumentView>(readStoredView)
+  const setView = (v: DocumentView) => {
+    setViewState(v)
+    try {
+      localStorage.setItem(VIEW_STORAGE_KEY, v)
+    } catch {
+      /* storage unavailable: keep in memory only */
+    }
+  }
 
   const [aiMode, setAiMode] = useState(false)
 
+  /* ---------------------------------------------------------
+     PAGING (resets whenever the query changes)
+  --------------------------------------------------------- */
+
+  const [page, setPage] = useState(1)
+  const queryKey = `${currentFolderId ?? ""}|${categoryFilter}|${tagFilter}|${debounced}|${pinnedOnly}|${fileType}|${status}|${docKind}|${sortBy ?? ""}|${sortDir ?? ""}`
+  const [pageQueryKey, setPageQueryKey] = useState(queryKey)
+  if (pageQueryKey !== queryKey) {
+    setPageQueryKey(queryKey)
+    setPage(1)
+  }
 
   const params = useMemo(
     () => ({
       q: debounced || undefined,
-      categoryId:
-        categoryFilter === "all"
-          ? undefined
-          : categoryFilter,
+      categoryId: categoryFilter === "all" ? undefined : categoryFilter,
       folderId: currentFolderId,
+      pinned: pinnedOnly || undefined,
+      tagId: tagFilter === "all" ? undefined : tagFilter,
+      fileType: fileType === "all" ? undefined : fileType,
+      status: status === "all" ? undefined : status,
+      docKind: docKind === "all" ? undefined : docKind,
+      sortBy,
+      sortDir,
       page,
-      pageSize: 12,
+      pageSize: PAGE_SIZE,
     }),
     [
       debounced,
       categoryFilter,
+      tagFilter,
       currentFolderId,
+      pinnedOnly,
+      fileType,
+      status,
+      docKind,
+      sortBy,
+      sortDir,
       page,
-    ]
+    ],
   )
-
 
   const {
     data,
     isLoading,
     isFetching,
+    isError,
+    error: listError,
+    refetch,
   } = useDocuments(params)
 
+  const total = data?.total ?? 0
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
-  /* =======================================================
+  // Every filter and the sort order are applied by the API across the
+  // whole library, so this is exactly the current page of results.
+  const docs = useMemo(() => data?.items ?? [], [data])
+
+  const anyFilterActive =
+    fileType !== "all" ||
+    status !== "all" ||
+    docKind !== "all" ||
+    categoryFilter !== "all" ||
+    tagFilter !== "all" ||
+    pinnedOnly ||
+    !!debounced
+
+  const clearFilters = () => {
+    updateParams({
+      categoryId: null,
+      tag: null,
+      pinned: null,
+      type: null,
+      status: null,
+      kind: null,
+    })
+  }
+
+  /* ---------------------------------------------------------
      AI SEARCH
-  ======================================================= */
+  --------------------------------------------------------- */
 
   const aiSearch = useAiSearch()
 
   const runAiSearch = () => {
-
-    if (!search.trim()) return
-
+    if (!search.trim() || aiSearch.isPending) return
     aiSearch.mutate(search.trim())
   }
 
+  /* ---------------------------------------------------------
+     MUTATIONS + FAVOURITES
+  --------------------------------------------------------- */
 
-  /* =======================================================
-     UPLOAD / DOCUMENT ACTIONS
-  ======================================================= */
+  const deleteDoc = useDeleteDocument()
+  const reprocess = useReprocessDocument()
+  const toggleFav = useToggleFavorite()
+  const togglePin = useTogglePin()
 
-  const [progress, setProgress] =
-    useState<number | null>(null)
-
-  const uploadDoc =
-    useUploadDocument((p) => setProgress(p))
-
-  const deleteDoc =
-    useDeleteDocument()
-
-  const reprocess =
-    useReprocessDocument()
-
-  const toggleFav =
-    useToggleFavorite()
-
-
-  /* =======================================================
-     FAVORITES
-  ======================================================= */
-
-  const { data: favorites } =
-    useFavorites()
-
-  const favIds =
-    new Set(
-      (favorites ?? []).map(
-        (f: any) => f.id
-      )
-    )
-
-
-  /* =======================================================
-     PREVIEW / TAG / DELETE STATE
-  ======================================================= */
-
-  const [previewFor, setPreviewFor] =
-    useState<DocumentItem | null>(null)
-
-  const [tagsFor, setTagsFor] =
-    useState<DocumentItem | null>(null)
-
-  const [toDelete, setToDelete] =
-    useState<DocumentItem | null>(null)
-
-  const [moveFor, setMoveFor] =
-    useState<DocumentItem | null>(null)
-
-  const [versionsFor, setVersionsFor] =
-    useState<DocumentItem | null>(null)
-
-
-  /* =======================================================
-     FILE UPLOAD STATE
-  ======================================================= */
-
-  const [file, setFile] =
-    useState<File | null>(null)
-
-  const [dragging, setDragging] =
-    useState(false)
-
-  const fileInput =
-    useRef<HTMLInputElement>(null)
-
-
-  /* =======================================================
-     FORM
-  ======================================================= */
-
-  const {
-    register,
-    handleSubmit,
-    reset,
-    setValue,
-    formState: { errors },
-  } = useForm<FormValues>({
-    resolver: zodResolver(schema),
-  })
-
-
-  /* =======================================================
-     PICK FILE
-  ======================================================= */
-
-  const pickFile = (f: File | null) => {
-
-    if (!f) return
-
-    if (
-      f.size >
-      MAX_MB * 1024 * 1024
-    ) {
-      toast.error(
-        `File exceeds ${MAX_MB} MB`
-      )
-
-      return
-    }
-
-    setFile(f)
-
-    setValue(
-      "title",
-      f.name.replace(/\.[^.]+$/, "")
-    )
-  }
-
-
-  /* =======================================================
-     DROP FILE
-  ======================================================= */
-
-  const onDrop = useCallback(
-    (e: React.DragEvent) => {
-
-      e.preventDefault()
-
-      setDragging(false)
-
-      pickFile(
-        e.dataTransfer.files?.[0] ?? null
-      )
-    },
-    []
+  const { data: favorites } = useFavorites()
+  const favIds = useMemo(
+    () => new Set((favorites ?? []).map((f) => f.id)),
+    [favorites],
   )
 
+  const folderNames = useFolderNames(
+    useMemo(() => docs.map((d) => d.folderId), [docs]),
+  )
 
-  /* =======================================================
-     UPLOAD
-  ======================================================= */
+  /* ---------------------------------------------------------
+     DIALOG / PANEL STATE
+  --------------------------------------------------------- */
 
-  const onUpload = (
-    values: FormValues
-  ) => {
+  const [previewFor, setPreviewFor] = useState<DocumentItem | null>(null)
+  const [tagsFor, setTagsFor] = useState<DocumentItem | null>(null)
+  const [toDelete, setToDelete] = useState<DocumentItem[] | null>(null)
+  const [moveFor, setMoveFor] = useState<DocumentItem[] | null>(null)
+  const [versionsFor, setVersionsFor] = useState<DocumentItem | null>(null)
 
-    if (!file) {
+  // The panel follows the latest copy of the document from the list,
+  // so pinning or re-processing updates it in place.
+  const [detail, setDetail] = useState<DocumentItem | null>(null)
+  const [shareFor, setShareFor] = useState<DocumentItem | null>(null)
+  const detailDoc = detail
+    ? data?.items.find((d) => d.id === detail.id) ?? detail
+    : null
 
+  /* ---------------------------------------------------------
+     SELECTION
+  --------------------------------------------------------- */
+
+  const [selected, setSelected] = useState<Set<string>>(() => new Set())
+
+  // Drop selections that are no longer on screen.
+  const visibleIds = useMemo(() => docs.map((d) => d.id).join(","), [docs])
+  const [selectionScope, setSelectionScope] = useState(visibleIds)
+  if (selectionScope !== visibleIds) {
+    setSelectionScope(visibleIds)
+    const visible = new Set(docs.map((d) => d.id))
+    const kept = [...selected].filter((id) => visible.has(id))
+    if (kept.length !== selected.size) setSelected(new Set(kept))
+  }
+
+  const selectedDocs = docs.filter((d) => selected.has(d.id))
+
+  const toggleSelect = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+
+  const toggleSelectAll = () =>
+    setSelected((prev) =>
+      docs.length > 0 && docs.every((d) => prev.has(d.id))
+        ? new Set()
+        : new Set(docs.map((d) => d.id)),
+    )
+
+  const clearSelection = () => setSelected(new Set())
+
+  /* ---------------------------------------------------------
+     BULK ACTIONS
+  --------------------------------------------------------- */
+
+  const [bulkDownloading, setBulkDownloading] = useState(false)
+
+  // Each download is a signed URL; opening them through hidden anchors
+  // lets the browser save them one after another without leaving the page.
+  const downloadSelected = async () => {
+    if (!selectedDocs.length) return
+    setBulkDownloading(true)
+
+    let failed = 0
+    for (const doc of selectedDocs) {
+      try {
+        const { url } = await documentService.getDirectDownloadUrl(doc.id)
+        const a = document.createElement("a")
+        a.href = url
+        a.rel = "noopener"
+        a.style.display = "none"
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        // Give the browser a moment between downloads.
+        await new Promise((r) => setTimeout(r, 400))
+      } catch {
+        failed++
+      }
+    }
+
+    setBulkDownloading(false)
+    if (failed) {
       toast.error(
-        "Choose a file to upload"
+        `${failed} of ${selectedDocs.length} download${selectedDocs.length === 1 ? "" : "s"} failed`,
       )
+    }
+  }
 
+  const [bulkDeleting, setBulkDeleting] = useState(false)
+
+  const confirmDelete = async () => {
+    if (!toDelete?.length) return
+
+    if (toDelete.length === 1) {
+      deleteDoc.mutate(toDelete[0].id, {
+        onSuccess: () => {
+          if (detail?.id === toDelete[0].id) setDetail(null)
+          setToDelete(null)
+        },
+      })
       return
     }
 
-    setProgress(0)
-
-    uploadDoc.mutate(
-      {
-        ...values,
-        categoryId: values.categoryId,
-        folderId: currentFolderId,
-        file,
-      },
-      {
-        onSuccess: () => {
-
-          reset()
-
-          setFile(null)
-
-          setProgress(null)
-        },
-
-        onError: () => {
-          setProgress(null)
-        },
-      }
+    // Several at once: call the API directly so we show one summary toast.
+    setBulkDeleting(true)
+    const results = await Promise.allSettled(
+      toDelete.map((d) => documentService.remove(d.id)),
     )
+    setBulkDeleting(false)
+
+    const failed = results.filter((r) => r.status === "rejected").length
+    const deleted = results.length - failed
+
+    await refetch()
+
+    if (failed === 0) toast.success(`Deleted ${deleted} documents`)
+    else if (deleted > 0)
+      toast.warning(`Deleted ${deleted}, but ${failed} couldn't be deleted`)
+    else toast.error("Couldn't delete the selected documents")
+
+    clearSelection()
+    setToDelete(null)
   }
 
+  /* ---------------------------------------------------------
+     DOCUMENT ACTIONS (admin-only ones only for admins)
+  --------------------------------------------------------- */
 
-  /* =======================================================
-     PAGINATION
-  ======================================================= */
+  const actions: DocumentActions = {
+    onOpen: (doc) => setDetail(doc),
+    // Opens the Share dialog (expiry, optional password, view limit).
+    onShare: (doc) => setShareFor(doc),
+    onPreview: (doc) => setPreviewFor(doc),
+    onDownload: (doc) => downloadDocument(doc.id),
+    onToggleFavorite: (doc) => toggleFav.mutate(doc.id),
+    onAskAi: (doc) =>
+      navigate(
+        `/ai-search?${new URLSearchParams({
+          documentId: doc.id,
+          title: doc.title,
+        })}`,
+      ),
+    ...(isAdmin && {
+      onTogglePin: (doc: DocumentItem) => togglePin.mutate(doc.id),
+      onEditTags: (doc: DocumentItem) => setTagsFor(doc),
+      onReprocess: (doc: DocumentItem) => reprocess.mutate(doc.id),
+      onVersions: (doc: DocumentItem) => setVersionsFor(doc),
+      onMove: (doc: DocumentItem) => setMoveFor([doc]),
+      onDelete: (doc: DocumentItem) => setToDelete([doc]),
+    }),
+  }
 
-  const total =
-    data?.total ?? 0
+  const retryingId = reprocess.isPending ? reprocess.variables ?? null : null
 
-  const totalPages =
-    Math.max(
-      1,
-      Math.ceil(total / 12)
-    )
+  /* ---------------------------------------------------------
+     UPLOAD SHEET + DROP ANYWHERE
+  --------------------------------------------------------- */
 
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [droppedFiles, setDroppedFiles] = useState<File[]>([])
+  const [dropKey, setDropKey] = useState(0)
+  const [pageDragging, setPageDragging] = useState(false)
+  const dragDepth = useRef(0)
+
+  const openUpload = useCallback((files: File[] = []) => {
+    setDroppedFiles(files)
+    setDropKey((k) => k + 1)
+    setUploadOpen(true)
+  }, [])
+
+  // ?upload=1 (from the dashboard) opens the sheet straight away.
+  const wantsUpload = searchParams.get("upload") === "1"
+  useEffect(() => {
+    if (!wantsUpload) return
+    updateParams({ upload: null })
+    if (canUpload) openUpload()
+  }, [wantsUpload, canUpload, openUpload, updateParams])
+
+  useEffect(() => {
+    if (!canUpload) return
+
+    const onDragEnter = (e: DragEvent) => {
+      if (!isFileDrag(e)) return
+      e.preventDefault()
+      dragDepth.current++
+      setPageDragging(true)
+    }
+    const onDragOver = (e: DragEvent) => {
+      if (isFileDrag(e)) e.preventDefault()
+    }
+    const onDragLeave = (e: DragEvent) => {
+      if (!isFileDrag(e)) return
+      dragDepth.current = Math.max(0, dragDepth.current - 1)
+      if (dragDepth.current === 0) setPageDragging(false)
+    }
+    const onDrop = (e: DragEvent) => {
+      if (!isFileDrag(e)) return
+      e.preventDefault()
+      dragDepth.current = 0
+      setPageDragging(false)
+      const files = filterUploadableFiles(Array.from(e.dataTransfer?.files ?? []))
+      if (files.length) openUpload(files)
+    }
+
+    window.addEventListener("dragenter", onDragEnter)
+    window.addEventListener("dragover", onDragOver)
+    window.addEventListener("dragleave", onDragLeave)
+    window.addEventListener("drop", onDrop)
+    return () => {
+      window.removeEventListener("dragenter", onDragEnter)
+      window.removeEventListener("dragover", onDragOver)
+      window.removeEventListener("dragleave", onDragLeave)
+      window.removeEventListener("drop", onDrop)
+    }
+  }, [canUpload, openUpload])
+
+  /* ---------------------------------------------------------
+     KEYBOARD SHORTCUTS: "/" search, "u" upload
+  --------------------------------------------------------- */
+
+  const searchRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (isTypingTarget(e.target)) return
+      // Leave keys alone while a dialog or sheet is open.
+      if (document.querySelector("[role='dialog']")) return
+
+      if (e.key === "/") {
+        e.preventDefault()
+        searchRef.current?.focus()
+      } else if ((e.key === "u" || e.key === "U") && canUpload) {
+        e.preventDefault()
+        openUpload()
+      }
+    }
+
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [canUpload, openUpload])
+
+  /* ---------------------------------------------------------
+     RENDER
+  --------------------------------------------------------- */
+
+  const subtitle = isLoading
+    ? "Loading your library…"
+    : `${total.toLocaleString()} document${total === 1 ? "" : "s"}${
+        debounced ? ` matching “${debounced}”` : ""
+      }`
 
   return (
     <>
-      {/* ===================================================
-          PAGE HEADER
-      =================================================== */}
+      {/* HEADER */}
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
+            Documents
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground" aria-live="polite">
+            {subtitle}
+          </p>
+        </div>
 
-      <PageHeader
-        title="Documents"
-        subtitle={
-          canUpload
-            ? "Upload, search and manage your entire library."
-            : "Search and download from your library."
-        }
-      />
+        {canUpload && (
+          <Button onClick={() => openUpload()} className="shrink-0">
+            <UploadCloud className="h-4 w-4" />
+            Upload
+            <kbd className="ml-1 hidden rounded border border-primary-foreground/30 px-1 text-[10px] font-medium opacity-80 sm:inline">
+              U
+            </kbd>
+          </Button>
+        )}
+      </div>
 
       {currentFolderId && (
-        <div className="mb-5 flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-4 py-3">
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm">
           <FolderOpen className="h-4 w-4 text-primary" />
-          <span className="text-sm text-muted-foreground">
-            Viewing documents inside the selected folder
+          <span className="text-muted-foreground">
+            Showing documents in this folder
           </span>
-        </div>
-      )}
-
-
-      {/* ===================================================
-          UPLOAD — ADMIN ONLY
-      =================================================== */}
-
-      {canUpload && (
-        <Card className="mb-6 p-5 sm:p-6">
-
-          <h2 className="mb-4 font-display text-base font-semibold">
-            Upload a document
-          </h2>
-
-          <form
-            onSubmit={handleSubmit(onUpload)}
-            className="space-y-4"
-          >
-
-            {/* DROPZONE */}
-
-            <div
-              onDragOver={(e) => {
-
-                e.preventDefault()
-
-                setDragging(true)
-              }}
-
-              onDragLeave={() =>
-                setDragging(false)
-              }
-
-              onDrop={onDrop}
-
-              onClick={() =>
-                fileInput.current?.click()
-              }
-
-              className={cn(
-                "flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-8 text-center transition-colors",
-
-                dragging
-                  ? "border-primary bg-primary/5"
-                  : "border-border hover:border-primary/40 hover:bg-muted/40"
-              )}
-            >
-
-              <input
-                ref={fileInput}
-                type="file"
-                className="hidden"
-                accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.zip,image/*,video/*"
-                onChange={(e) =>
-                  pickFile(
-                    e.target.files?.[0] ?? null
-                  )
-                }
-              />
-
-              {file ? (
-
-                <div className="flex max-w-full items-center gap-3">
-
-                  <FileTypeIcon
-                    type="OTHER"
-                    className="h-10 w-10 shrink-0"
-                  />
-
-                  <div className="min-w-0 text-left">
-
-                    <p className="truncate text-sm font-medium">
-                      {file.name}
-                    </p>
-
-                    <p className="text-xs text-muted-foreground">
-                      {formatBytes(file.size)}
-                    </p>
-
-                  </div>
-
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    className="h-8 w-8 shrink-0"
-                    onClick={(e) => {
-
-                      e.stopPropagation()
-
-                      setFile(null)
-                    }}
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
-
-                </div>
-
-              ) : (
-
-                <>
-                  <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
-
-                    <UploadCloud className="h-6 w-6" />
-
-                  </div>
-
-                  <p className="text-sm font-medium">
-                    Drag & drop a file, or click to browse
-                  </p>
-
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    PDF, DOCX, PPT, XLSX, images, video, ZIP · max {MAX_MB} MB
-                  </p>
-                </>
-              )}
-
-            </div>
-
-
-            {/* FORM */}
-
-            <div className="grid gap-4 sm:grid-cols-2">
-
-              <div className="space-y-1.5">
-
-                <Label>
-                  Title
-                </Label>
-
-                <Input
-                  placeholder="Document title"
-                  {...register("title")}
-                />
-
-                {errors.title && (
-                  <p className="text-xs text-destructive">
-                    {errors.title.message}
-                  </p>
-                )}
-
-              </div>
-
-
-              <div className="space-y-1.5">
-
-                <Label>
-                  Keywords (optional)
-                </Label>
-
-                <Input
-                  placeholder="e.g. waterproofing, XLPE, C450"
-                  {...register("keyword")}
-                />
-
-                <p className="text-xs text-muted-foreground">
-                  Separate multiple keywords with commas. Searching any of them finds this document.
-                </p>
-
-              </div>
-
-
-              <div className="space-y-1.5">
-
-                <Label>
-                  Category
-                </Label>
-
-                <Select
-                  onValueChange={(v) =>
-                    setValue(
-                      "categoryId",
-                      v
-                    )
-                  }
-                >
-
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select category" />
-                  </SelectTrigger>
-
-                  <SelectContent>
-
-                    {categories?.map(
-                      (c) => (
-                        <SelectItem
-                          key={c.id}
-                          value={c.id}
-                        >
-                          {c.name}
-                        </SelectItem>
-                      )
-                    )}
-
-                  </SelectContent>
-
-                </Select>
-
-              </div>
-
-
-              <div className="space-y-1.5 sm:row-span-2">
-
-                <Label>
-                  Description (optional)
-                </Label>
-
-                <Textarea
-                  rows={4}
-                  placeholder="Short description…"
-                  {...register("description")}
-                />
-
-              </div>
-
-            </div>
-
-
-            {/* PROGRESS */}
-
-            {progress !== null && (
-
-              <div className="space-y-1">
-
-                <Progress
-                  value={progress}
-                />
-
-                <p className="text-xs text-muted-foreground">
-                  Uploading… {progress}%
-                </p>
-
-              </div>
-            )}
-
-
-            <Button
-              type="submit"
-              variant="flame"
-              disabled={
-                uploadDoc.isPending
-              }
-            >
-
-              {uploadDoc.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <UploadCloud className="h-4 w-4" />
-              )}
-
-              Upload
-
-            </Button>
-
-          </form>
-
-        </Card>
-      )}
-
-
-      {/* ===================================================
-          BULK UPLOAD
-      =================================================== */}
-
-      {canUpload && (
-        <BulkUploadCard
-          categories={categories}
-          folderId={currentFolderId}
-        />
-      )}
-
-
-      {/* ===================================================
-          SEARCH / FILTER
-      =================================================== */}
-
-      <div className="mb-2 flex flex-col gap-2 sm:flex-row">
-
-        <div className="relative min-w-0 flex-1">
-
-          {aiMode ? (
-
-            <Sparkles
-              className="
-                absolute
-                left-3
-                top-1/2
-                h-4
-                w-4
-                -translate-y-1/2
-                text-flame
-              "
-            />
-
-          ) : (
-
-            <SearchIcon
-              className="
-                absolute
-                left-3
-                top-1/2
-                h-4
-                w-4
-                -translate-y-1/2
-                text-muted-foreground
-              "
-            />
-
-          )}
-
-          <Input
-            value={search}
-            onChange={(e) => {
-
-              setSearch(
-                e.target.value
-              )
-
-              setPage(1)
-            }}
-            onKeyDown={(e) => {
-
-              if (
-                aiMode &&
-                e.key === "Enter"
-              ) {
-                runAiSearch()
-              }
-            }}
-            placeholder={
-              aiMode
-                ? "Ask in plain language, e.g. “waterproofing datasheet”…"
-                : "Search documents…"
-            }
-            className="pl-9"
-          />
-
-        </div>
-
-
-        {aiMode ? (
-
           <Button
-            variant="flame"
-            className="w-full sm:w-auto"
-            onClick={runAiSearch}
-            disabled={
-              aiSearch.isPending
-            }
+            size="sm"
+            variant="ghost"
+            className="ml-auto h-7 px-2 text-xs"
+            onClick={() => updateParams({ folderId: null })}
           >
-
-            {aiSearch.isPending ? (
-              <Spin className="h-4 w-4 animate-spin" />
-            ) : (
-              <Sparkles className="h-4 w-4" />
-            )}
-
-            Search
-
+            Show all documents
           </Button>
+        </div>
+      )}
 
-        ) : (
+      <DocumentFilters
+        ref={searchRef}
+        search={search}
+        onSearchChange={setSearch}
+        aiMode={aiMode}
+        onAiModeChange={(v) => {
+          setAiMode(v)
+          aiSearch.reset()
+        }}
+        onAiSearch={runAiSearch}
+        aiPending={aiSearch.isPending}
+        categories={categories}
+        category={categoryFilter}
+        onCategoryChange={(v) =>
+          updateParams({ categoryId: v === "all" ? null : v })
+        }
+        tags={tags}
+        tag={tagFilter}
+        onTagChange={(v) => updateParams({ tag: v === "all" ? null : v })}
+        fileType={fileType}
+        onFileTypeChange={setFileType}
+        status={status}
+        onStatusChange={setStatus}
+        docKind={docKind}
+        onDocKindChange={setDocKind}
+        pinnedOnly={pinnedOnly}
+        onPinnedOnlyChange={(v) => updateParams({ pinned: v ? "true" : null })}
+        onClearFilters={clearFilters}
+        view={view}
+        onViewChange={setView}
+      />
 
-          <Select
-            value={categoryFilter}
-            onValueChange={(v) => {
-
-              setCategoryFilter(v)
-
-              setPage(1)
-            }}
-          >
-
-            <SelectTrigger className="w-full sm:w-56">
-
-              <Filter className="mr-1 h-4 w-4" />
-
-              <SelectValue />
-
-            </SelectTrigger>
-
-            <SelectContent>
-
-              <SelectItem value="all">
-                All categories
-              </SelectItem>
-
-              {categories?.map(
-                (c) => (
-                  <SelectItem
-                    key={c.id}
-                    value={c.id}
-                  >
-                    {c.name}
-                  </SelectItem>
-                )
-              )}
-
-            </SelectContent>
-
-          </Select>
-
-        )}
-
-      </div>
-
-
-      {/* ===================================================
-          SEARCH MODE
-      =================================================== */}
-
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-
-        <SegmentedControl
-          value={
-            aiMode
-              ? "ai"
-              : "manual"
-          }
-          onChange={(v) => {
-
-            setAiMode(
-              v === "ai"
-            )
-
-            aiSearch.reset()
-          }}
-          layoutId="doc-search-mode"
-          segments={[
-            {
-              value: "manual",
-              label: "Manual",
-              icon: SearchIcon,
-            },
-            {
-              value: "ai",
-              label: "AI search",
-              icon: Sparkles,
-            },
-          ]}
-        />
-
-        <span className="text-xs text-muted-foreground">
-
-          {aiMode
-            ? "Answers ranked by meaning, cited from your documents."
-            : "Searching by title, keyword & filename."}
-
-        </span>
-
-      </div>
-
-
-      {/* ===================================================
-          AI RESULTS
-      =================================================== */}
-
-      {aiMode && (
+      {aiMode ? (
         <AiResults
           pending={aiSearch.isPending}
           data={aiSearch.data}
           onDownload={downloadDocument}
         />
-      )}
-
-
-      {/* ===================================================
-          DOCUMENT GRID
-      =================================================== */}
-
-      {!aiMode && (
-        isLoading ? (
-
-          <div
-            className="
-              grid
-              grid-cols-1
-              gap-4
-              sm:grid-cols-2
-              lg:grid-cols-3
-            "
-          >
-
-            {Array.from({
-              length: 6,
-            }).map((_, i) => (
-
-              <Skeleton
-                key={i}
-                className="h-48 w-full rounded-2xl"
-              />
-
-            ))}
-
-          </div>
-
-        ) : !data?.items.length ? (
-
+      ) : isLoading ? (
+        view === "list" ? (
+          <DocumentTableSkeleton />
+        ) : (
+          <DocumentGridSkeleton />
+        )
+      ) : isError ? (
+        <ErrorState
+          title="Couldn't load documents"
+          error={listError}
+          onRetry={() => refetch()}
+          retrying={isFetching}
+        />
+      ) : !docs.length ? (
+        anyFilterActive ? (
           <EmptyState
-            icon={FileText}
-            title="No documents found"
-            description={
-              canUpload
-                ? "Upload a document above, or adjust your search."
-                : "Nothing matches your search yet."
+            icon={SearchX}
+            title="No documents match"
+            description="Try a different search, or clear the filters."
+            action={
+              <Button
+                variant="outline"
+                onClick={() => {
+                  clearFilters()
+                  setSearch("")
+                }}
+              >
+                Clear search &amp; filters
+              </Button>
             }
           />
-
         ) : (
-
-          <div
-            className={cn(
-              "grid grid-cols-1 gap-4",
-              "sm:grid-cols-2",
-              "lg:grid-cols-3",
-              "transition-opacity",
-              isFetching &&
-                "opacity-60"
-            )}
-          >
-
-            {data.items.map(
-              (doc, i) => (
-
-                <motion.div
-                  key={doc.id}
-                  initial={{
-                    opacity: 0,
-                    y: 10,
-                  }}
-                  animate={{
-                    opacity: 1,
-                    y: 0,
-                  }}
-                  transition={{
-                    delay: i * 0.03,
-                  }}
-                  className="min-w-0"
-                >
-
-                  <Card
-                    className="
-                      group
-                      flex
-                      h-full
-                      min-w-0
-                      flex-col
-                      overflow-hidden
-                      rounded-2xl
-                      p-4
-                      transition-all
-                      hover:-translate-y-0.5
-                      hover:shadow-card
-                    "
-                  >
-
-                    {/* =================================================
-                        DOCUMENT HEADER
-                    ================================================== */}
-
-                    <div className="flex min-w-0 items-start gap-3">
-
-                      <FileTypeIcon
-                        type={doc.fileType}
-                        className="
-                          h-11
-                          w-11
-                          shrink-0
-                        "
-                      />
-
-
-                      <div className="min-w-0 flex-1">
-
-                        <div className="flex min-w-0 items-center gap-1">
-
-                          {doc.isPinned && (
-
-                            <span
-                              className="shrink-0 text-flame"
-                              title="Pinned"
-                            >
-                              📌
-                            </span>
-
-                          )}
-
-                          <p className="min-w-0 truncate font-semibold leading-tight">
-                            {doc.title}
-                          </p>
-
-                        </div>
-
-
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                          {doc.fileName}
-                        </p>
-
-                      </div>
-
-
-                      {/* FAVORITE */}
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          toggleFav.mutate(
-                            doc.id
-                          )
-                        }
-                        className="
-                          shrink-0
-                          rounded-md
-                          p-1
-                          text-muted-foreground
-                          transition-colors
-                          hover:bg-muted
-                          hover:text-flame
-                        "
-                        title={
-                          favIds.has(doc.id)
-                            ? "Remove from favorites"
-                            : "Add to favorites"
-                        }
-                      >
-
-                        <Star
-                          className={cn(
-                            "h-4 w-4",
-                            favIds.has(
-                              doc.id
-                            ) &&
-                              "fill-flame text-flame"
-                          )}
-                        />
-
-                      </button>
-
-                    </div>
-
-
-                    {/* =================================================
-                        CATEGORY + SIZE
-                    ================================================== */}
-
-                    <div className="mt-3 flex min-w-0 flex-wrap items-center gap-1.5">
-
-                      {doc.category && (
-
-                        <Badge
-                          variant="outline"
-                          className="max-w-full gap-1"
-                          style={{
-                            borderColor:
-                              `${doc.category.color}55`,
-                          }}
-                        >
-
-                          <span
-                            className="
-                              h-2
-                              w-2
-                              shrink-0
-                              rounded-full
-                            "
-                            style={{
-                              background:
-                                doc.category
-                                  .color ??
-                                undefined,
-                            }}
-                          />
-
-                          <span className="truncate">
-                            {doc.category.name}
-                          </span>
-
-                        </Badge>
-
-                      )}
-
-
-                      <Badge
-                        variant="muted"
-                        className="shrink-0"
-                      >
-                        {formatBytes(
-                          doc.size
-                        )}
-                      </Badge>
-
-                    </div>
-
-
-                    {/* =================================================
-                        DATE
-                    ================================================== */}
-
-                    <p className="mt-2 truncate text-xs text-muted-foreground">
-                      Added{" "}
-                      {timeAgo(
-                        doc.createdAt
-                      )}
-                    </p>
-
-
-                    {/* =================================================
-                        ACTIONS
-                    ================================================== */}
-
-                    <div className="mt-auto pt-4">
-
-                      {/* ===============================
-                          PREVIEW + DOWNLOAD
-                      ================================ */}
-
-                      <div
-                        className="
-                          grid
-                          grid-cols-2
-                          gap-1.5
-                        "
-                      >
-
-                        {/* PREVIEW */}
-
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="
-                            h-9
-                            min-w-0
-                            w-full
-                            justify-center
-                            gap-1.5
-                            px-2
-                            text-xs
-                            sm:text-sm
-                          "
-                          onClick={() =>
-                            setPreviewFor(
-                              doc
-                            )
-                          }
-                        >
-
-                          <Eye className="h-3.5 w-3.5 shrink-0" />
-
-                          <span className="truncate">
-                            Preview
-                          </span>
-
-                        </Button>
-
-
-                        {/* DOWNLOAD */}
-
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="
-                            h-9
-                            min-w-0
-                            w-full
-                            justify-center
-                            gap-1.5
-                            px-2
-                            text-xs
-                            sm:text-sm
-                          "
-                          onClick={() =>
-                            downloadDocument(
-                              doc.id
-                            )
-                          }
-                        >
-
-                          <Download className="h-3.5 w-3.5 shrink-0" />
-
-                          <span className="truncate">
-                            Download
-                          </span>
-
-                        </Button>
-
-                      </div>
-
-
-                      {/* ===============================
-                          ADMIN ACTIONS
-                      ================================ */}
-
-                      {isAdmin && (
-
-                        <div
-                          className="
-                            mt-1.5
-                            flex
-                            w-full
-                            items-center
-                            justify-end
-                            gap-1
-                          "
-                        >
-
-                          {/* TAGS */}
-
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            className="
-                              h-8
-                              w-8
-                              shrink-0
-                              text-muted-foreground
-                              hover:bg-muted
-                            "
-                            onClick={() =>
-                              setTagsFor(
-                                doc
-                              )
-                            }
-                            title="Edit tags"
-                          >
-                            <Tag className="h-4 w-4" />
-                          </Button>
-
-
-                          {/* REPROCESS */}
-
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            className="
-                              h-8
-                              w-8
-                              shrink-0
-                              text-muted-foreground
-                              hover:bg-muted
-                            "
-                            onClick={() =>
-                              reprocess.mutate(
-                                doc.id
-                              )
-                            }
-                            title="Re-process for AI search"
-                            disabled={
-                              reprocess.isPending
-                            }
-                          >
-
-                            <RefreshCw
-                              className={cn(
-                                "h-4 w-4",
-                                reprocess.isPending &&
-                                  "animate-spin"
-                              )}
-                            />
-
-                          </Button>
-
-
-                          {/* VERSION HISTORY */}
-
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            className="
-                              h-8
-                              w-8
-                              shrink-0
-                              text-muted-foreground
-                              hover:bg-muted
-                            "
-                            onClick={() =>
-                              setVersionsFor(doc)
-                            }
-                            title="Version history"
-                          >
-                            <History className="h-4 w-4" />
-                          </Button>
-
-
-                          {/* MOVE */}
-
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            className="
-                              h-8
-                              w-8
-                              shrink-0
-                              text-muted-foreground
-                              hover:bg-muted
-                            "
-                            onClick={() =>
-                              setMoveFor(doc)
-                            }
-                            title="Move document"
-                          >
-                            <FolderOpen className="h-4 w-4" />
-                          </Button>
-
-
-                          {/* DELETE */}
-
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            className="
-                              h-8
-                              w-8
-                              shrink-0
-                              text-destructive
-                              hover:bg-destructive/10
-                            "
-                            onClick={() =>
-                              setToDelete(
-                                doc
-                              )
-                            }
-                            title="Delete"
-                          >
-
-                            <Trash2 className="h-4 w-4" />
-
-                          </Button>
-
-                        </div>
-
-                      )}
-
-                    </div>
-
-                  </Card>
-
-                </motion.div>
-
-              )
-            )}
-
-          </div>
+          <EmptyState
+            icon={FileText}
+            title={
+              currentFolderId
+                ? "This folder is empty"
+                : "No documents yet"
+            }
+            description={
+              canUpload
+                ? "Upload your first document, or drag files anywhere on this page."
+                : "Documents shared with you will appear here."
+            }
+            action={
+              canUpload ? (
+                <Button onClick={() => openUpload()}>
+                  <UploadCloud className="h-4 w-4" />
+                  Upload documents
+                </Button>
+              ) : undefined
+            }
+          />
         )
+      ) : view === "list" ? (
+        <DocumentTable
+          docs={docs}
+          sort={sortBy && sortDir ? { key: sortBy, dir: sortDir } : null}
+          onSortChange={setSort}
+          favIds={favIds}
+          selected={selected}
+          onToggleSelect={toggleSelect}
+          onToggleSelectAll={toggleSelectAll}
+          actions={actions}
+          folderNames={folderNames}
+          retryingId={retryingId}
+          dimmed={isFetching}
+        />
+      ) : (
+        <DocumentGrid
+          docs={docs}
+          favIds={favIds}
+          selected={selected}
+          onToggleSelect={toggleSelect}
+          actions={actions}
+          retryingId={retryingId}
+          dimmed={isFetching}
+        />
       )}
 
-
-      {/* ===================================================
-          PAGINATION
-      =================================================== */}
-
-      {!aiMode &&
-        totalPages > 1 && (
-
-          <div
-            className="
-              mt-6
-              flex
-              flex-wrap
-              items-center
-              justify-center
-              gap-2
-            "
+      {/* PAGINATION */}
+      {!aiMode && !isError && totalPages > 1 && (
+        <nav
+          aria-label="Pagination"
+          className="mt-6 flex flex-wrap items-center justify-center gap-2"
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => p - 1)}
           >
+            Previous
+          </Button>
+          <span className="text-sm text-muted-foreground">
+            Page {page} of {totalPages}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page >= totalPages}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            Next
+          </Button>
+        </nav>
+      )}
 
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page <= 1}
-              onClick={() =>
-                setPage(
-                  (p) => p - 1
-                )
-              }
-            >
-              Previous
-            </Button>
+      {!aiMode && (
+        <BulkActionBar
+          count={selectedDocs.length}
+          onDownload={downloadSelected}
+          downloading={bulkDownloading}
+          onMove={isAdmin ? () => setMoveFor(selectedDocs) : undefined}
+          onDelete={isAdmin ? () => setToDelete(selectedDocs) : undefined}
+          onClear={clearSelection}
+        />
+      )}
 
-            <span className="text-sm text-muted-foreground">
-              Page {page} of{" "}
-              {totalPages}
-            </span>
-
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={
-                page >= totalPages
-              }
-              onClick={() =>
-                setPage(
-                  (p) => p + 1
-                )
-              }
-            >
-              Next
-            </Button>
-
+      {/* DROP-ANYWHERE OVERLAY */}
+      {canUpload && pageDragging && !uploadOpen && (
+        <div
+          className="pointer-events-none fixed inset-0 z-[80] flex items-center justify-center bg-background/70 p-6"
+          aria-hidden="true"
+        >
+          <div
+            className={cn(
+              "flex flex-col items-center rounded-2xl border-2 border-dashed border-primary bg-card px-10 py-8 text-center shadow-elevated",
+            )}
+          >
+            <UploadCloud className="mb-3 h-8 w-8 text-primary" />
+            <p className="font-display text-base font-semibold">
+              Drop to upload
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {currentFolderId
+                ? "Files will go into this folder"
+                : "One file opens the details form; several upload together"}
+            </p>
           </div>
-        )}
+        </div>
+      )}
 
+      {/* PANELS + DIALOGS */}
+      {canUpload && (
+        <UploadSheet
+          open={uploadOpen}
+          onOpenChange={setUploadOpen}
+          categories={categories}
+          folderId={currentFolderId}
+          droppedFiles={droppedFiles}
+          dropKey={dropKey}
+        />
+      )}
 
-      {/* ===================================================
-          DELETE CONFIRMATION
-      =================================================== */}
-
-      <ConfirmDialog
-        open={!!toDelete}
-        onOpenChange={(o) =>
-          !o &&
-          setToDelete(null)
+      <DocumentDetailPanel
+        doc={detailDoc}
+        onClose={() => setDetail(null)}
+        actions={actions}
+        isFavorite={detailDoc ? favIds.has(detailDoc.id) : false}
+        folderName={
+          detailDoc?.folderId ? folderNames.get(detailDoc.folderId) : undefined
         }
-        title={`Delete "${toDelete?.title}"?`}
-        description="This removes the document from the library. This can't be undone."
-        confirmLabel="Delete document"
-        destructive
-        loading={
-          deleteDoc.isPending
-        }
-        onConfirm={() =>
-          toDelete &&
-          deleteDoc.mutate(
-            toDelete.id,
-            {
-              onSuccess: () =>
-                setToDelete(null),
-            }
-          )
-        }
+        retrying={!!detailDoc && retryingId === detailDoc.id}
       />
 
-
-      {/* ===================================================
-          PREVIEW MODAL
-      =================================================== */}
+      <ConfirmDialog
+        open={!!toDelete?.length}
+        onOpenChange={(o) => !o && setToDelete(null)}
+        title={
+          toDelete && toDelete.length > 1
+            ? `Delete ${toDelete.length} documents?`
+            : `Delete "${toDelete?.[0]?.title}"?`
+        }
+        description="This removes them from the library. This can't be undone."
+        confirmLabel={
+          toDelete && toDelete.length > 1
+            ? `Delete ${toDelete.length} documents`
+            : "Delete document"
+        }
+        destructive
+        loading={deleteDoc.isPending || bulkDeleting}
+        onConfirm={() => void confirmDelete()}
+      />
 
       <PreviewModal
-        docId={
-          previewFor?.id ?? null
-        }
-        docTitle={
-          previewFor?.title
-        }
-        fileType={
-          previewFor?.fileType
-        }
-        onClose={() =>
-          setPreviewFor(null)
-        }
+        docId={previewFor?.id ?? null}
+        docTitle={previewFor?.title}
+        fileType={previewFor?.fileType}
+        onClose={() => setPreviewFor(null)}
         onDownload={
           previewFor
             ? () => {
-                downloadDocument(
-                  previewFor.id
-                )
-
-                setPreviewFor(
-                  null
-                )
+                downloadDocument(previewFor.id)
+                setPreviewFor(null)
               }
             : undefined
         }
       />
 
+      <TagEditDialog doc={tagsFor} onClose={() => setTagsFor(null)} />
 
-      {/* ===================================================
-          TAG EDIT
-      =================================================== */}
-
-      <TagEditDialog
-        doc={tagsFor}
-        onClose={() =>
-          setTagsFor(null)
-        }
+      <ShareDialog
+        doc={shareFor}
+        onOpenChange={(open) => {
+          if (!open) setShareFor(null)
+        }}
       />
 
       <MoveDocumentDialog
         doc={moveFor}
-        currentFolderId={moveFor?.folderId ?? currentFolderId ?? null}
-        onClose={() =>
-          setMoveFor(null)
+        currentFolderId={
+          moveFor?.length === 1
+            ? moveFor[0].folderId ?? currentFolderId ?? null
+            : currentFolderId ?? null
         }
+        onClose={() => {
+          if ((moveFor?.length ?? 0) > 1) clearSelection()
+          setMoveFor(null)
+        }}
       />
 
       <VersionHistoryDialog
         doc={versionsFor}
-        onClose={() =>
-          setVersionsFor(null)
-        }
+        onClose={() => setVersionsFor(null)}
       />
-
     </>
   )
 }

@@ -864,3 +864,99 @@
       1px solid hsl(204 92% 41% / 0.16);
   }
 }
+
+/* =========================================================
+   DARK MODE SURFACES
+   The light shell uses fixed light gradients and white glass
+   panels. In dark mode those stayed light while the text
+   tokens turned light, leaving text unreadable. These rules
+   give every custom surface a dark counterpart. Light mode
+   is unchanged.
+========================================================= */
+
+.dark .gradient-bg {
+  background:
+    radial-gradient(circle at 12% 0%, rgba(35, 92, 205, 0.22), transparent 34%),
+    radial-gradient(circle at 88% 18%, rgba(96, 126, 215, 0.14), transparent 32%),
+    radial-gradient(circle at 82% 100%, rgba(230, 105, 55, 0.14), transparent 38%),
+    linear-gradient(180deg, #0b1220 0%, #0e1628 55%, #141526 100%);
+}
+
+.dark .sidebar-light-gradient {
+  background:
+    linear-gradient(180deg, #0f1a2e 0%, #111c31 55%, #1a1a2c 100%);
+  color: hsl(var(--foreground));
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+.dark .sidebar-light-gradient::after {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent 60%);
+}
+
+.dark .glass-topbar {
+  background: rgba(11, 18, 32, 0.78);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.dark .kpi-card,
+.dark .soft-card,
+.dark .glass-card,
+.dark .premium-surface,
+.dark .dashboard-blue-card,
+.dark .dashboard-green-card,
+.dark .dashboard-orange-card,
+.dark .dashboard-rose-card,
+.dark .dashboard-lavender-card,
+.dark .dashboard-mixed-card {
+  background: hsl(var(--card) / 0.92);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.dark .kpi-blue   { background: linear-gradient(135deg, hsl(var(--card)), rgba(37, 99, 235, 0.16)); }
+.dark .kpi-green  { background: linear-gradient(135deg, hsl(var(--card)), rgba(5, 150, 105, 0.16)); }
+.dark .kpi-orange { background: linear-gradient(135deg, hsl(var(--card)), rgba(234, 88, 12, 0.16)); }
+.dark .kpi-rose   { background: linear-gradient(135deg, hsl(var(--card)), rgba(225, 29, 72, 0.16)); }
+
+.dark .kpi-icon-blue   { background: rgba(37, 99, 235, 0.18);  color: #93b4ff; }
+.dark .kpi-icon-green  { background: rgba(5, 150, 105, 0.18);  color: #6ee7b7; }
+.dark .kpi-icon-orange { background: rgba(234, 88, 12, 0.18);  color: #fdba74; }
+.dark .kpi-icon-rose   { background: rgba(225, 29, 72, 0.18);  color: #fda4af; }
+
+.dark .dashboard-heading  { color: hsl(var(--foreground)); }
+.dark .dashboard-subtitle { color: hsl(var(--muted-foreground)); }
+
+/* =========================================================
+   CLEAN SURFACES
+   The app shell now sits on a plain bg-background instead of
+   the blue→peach gradient, so the glass panels used by older
+   pages no longer need blur or tinted gradients. Flatten them
+   to solid card surfaces with a border and a subtle shadow.
+========================================================= */
+
+.glass-card,
+.premium-surface,
+.kpi-card,
+.soft-card {
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.premium-surface-hover:hover,
+.kpi-card:hover {
+  transform: none;
+  border-color: hsl(var(--primary) / 0.25);
+  box-shadow: var(--shadow-md);
+}
+
+.dark .glass-card,
+.dark .premium-surface,
+.dark .kpi-card,
+.dark .soft-card {
+  background: hsl(var(--card));
+  border-color: hsl(var(--border));
+  box-shadow: none;
+}

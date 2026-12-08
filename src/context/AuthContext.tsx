@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
 import { authService } from "@/services/auth.service"
-import { TOKEN_KEY } from "@/lib/api"
+import { queryClient } from "@/lib/queryClient"
 import type { Role, User } from "@/types"
 
 interface AuthContextValue {
@@ -17,25 +17,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
+  // Restore the session from the httpOnly cookie (401 = signed out).
   useEffect(() => {
-    const token = localStorage.getItem(TOKEN_KEY)
-    if (!token) { setIsLoading(false); return }
     authService.me()
       .then(setUser)
-      .catch(() => localStorage.removeItem(TOKEN_KEY))
+      .catch(() => setUser(null))
       .finally(() => setIsLoading(false))
   }, [])
 
   const login = async (username: string, password: string) => {
-    const { accessToken, user } = await authService.login(username, password)
-    localStorage.setItem(TOKEN_KEY, accessToken)
+    // The backend sets the session cookie; the token never reaches JS.
+    const { user } = await authService.login(username, password)
+    // Never show a previous user's cached data to the new user
+    queryClient.clear()
     setUser(user)
   }
 
   const logout = async () => {
-    await authService.logout()
-    localStorage.removeItem(TOKEN_KEY)
-    setUser(null)
+    try {
+      await authService.logout()
+    } catch {
+      // Still sign out locally if the server call fails
+    } finally {
+      queryClient.clear()
+      setUser(null)
+    }
   }
 
   const hasRole = (...roles: Role[]) => (user ? roles.includes(user.role) : false)
@@ -47,6 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const ctx = useContext(AuthContext)
   if (!ctx) throw new Error("useAuth must be used within AuthProvider")
