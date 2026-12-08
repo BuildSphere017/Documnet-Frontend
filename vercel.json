@@ -1,5 +1,13 @@
 {
+  "regions": ["bom1"],
+  "functions": {
+    "api/gemini.js": { "maxDuration": 60 }
+  },
   "rewrites": [
+    {
+      "source": "/api/gemini",
+      "destination": "/api/gemini"
+    },
     {
       "source": "/api/:path*",
       "destination": "https://makphalt-dms.onrender.com/api/:path*"
