@@ -88,13 +88,31 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="grid min-h-screen bg-[#f7f9fc] lg:grid-cols-[1.05fr_.95fr]">
+    <div className="grid min-h-screen bg-background lg:grid-cols-[1.05fr_.95fr]">
+      {/* ---------- Brand panel (desktop) ---------- */}
       <div className="relative hidden overflow-hidden bg-[#0b1220] lg:flex lg:flex-col lg:justify-between lg:p-12">
-        <div className="relative flex items-center">
-          <img src={logo} alt="MAKPHALT DMS" className="h-11 w-auto" />
+        {/* Soft brand glow + faint grid so the panel never looks empty */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-32 -top-32 h-[28rem] w-[28rem] rounded-full bg-primary/25 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-40 right-[-6rem] h-[26rem] w-[26rem] rounded-full bg-flame/15 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-[0.06] [background-image:linear-gradient(to_right,white_1px,transparent_1px),linear-gradient(to_bottom,white_1px,transparent_1px)] [background-size:44px_44px] [mask-image:radial-gradient(ellipse_at_center,black_40%,transparent_75%)]"
+        />
+
+        {/* Logo on a light chip so its dark tagline stays readable */}
+        <div className="relative">
+          <div className="inline-flex items-center rounded-xl bg-white px-3.5 py-2 shadow-lg shadow-black/20">
+            <img src={logo} alt="MAKPHALT DMS" className="h-10 w-auto" />
+          </div>
         </div>
 
-        <div className="relative max-w-lg space-y-8">
+        <div className="relative my-10 max-w-lg space-y-8">
           <div>
             <div className="mb-4 inline-flex items-center gap-2 rounded-md border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-medium text-white/70">
               <span className="h-1.5 w-1.5 rounded-full bg-flame" />
@@ -139,24 +157,29 @@ export default function LoginPage() {
             ))}
           </div>
         </div>
+
+        <p className="relative text-xs text-white/40">
+          © {new Date().getFullYear()} M.K. Petro Products India Pvt. Ltd.
+        </p>
       </div>
 
-      <div className="relative flex items-center justify-center border-l border-border bg-white px-6 py-12 text-foreground">
-        <div
-          className="w-full max-w-[22rem] animate-in fade-in-0 slide-in-from-bottom-4 duration-500 ease-out"
-        >
-          <div className="mb-10 lg:hidden">
-            <img src={logo} alt="MAKPHALT DMS" className="h-10 w-auto" />
-          </div>
+      {/* ---------- Sign-in panel ---------- */}
+      <div className="relative flex flex-col bg-muted/40 px-6 py-8 text-foreground lg:border-l lg:border-border">
+        <div className="flex flex-1 items-center justify-center">
+          <div className="w-full max-w-[24rem] animate-in fade-in-0 slide-in-from-bottom-4 duration-500 ease-out">
+            <div className="rounded-2xl border border-border bg-card p-8 shadow-xl shadow-slate-900/[0.06]">
+              <div className="mb-7 inline-flex rounded-lg dark:bg-white dark:px-2.5 dark:py-1.5">
+                <img src={logo} alt="MAKPHALT DMS" className="h-9 w-auto" />
+              </div>
 
-          <div className="mb-8">
-            <h2 className="font-display text-2xl font-semibold tracking-tight text-foreground">
-              Welcome back
-            </h2>
-            <p className="mt-1.5 text-sm text-muted-foreground">
-              Sign in to your document workspace.
-            </p>
-          </div>
+              <div className="mb-7">
+                <h2 className="font-display text-2xl font-semibold tracking-tight text-foreground">
+                  Welcome back
+                </h2>
+                <p className="mt-1.5 text-sm text-muted-foreground">
+                  Sign in to your document workspace.
+                </p>
+              </div>
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <div className="space-y-1.5">
@@ -168,7 +191,7 @@ export default function LoginPage() {
                 id="username"
                 autoComplete="username"
                 placeholder="e.g. rishabh"
-                className="h-11 border-border bg-white placeholder:text-muted-foreground/60 focus-visible:ring-primary/30"
+                className="h-11 border-border bg-background placeholder:text-muted-foreground/60 focus-visible:ring-primary/30"
                 {...register("username")}
               />
 
@@ -190,7 +213,7 @@ export default function LoginPage() {
                   type={showPw ? "text" : "password"}
                   autoComplete="current-password"
                   placeholder="••••••••"
-                  className="h-11 pr-11 border-border bg-white placeholder:text-muted-foreground/60 focus-visible:ring-primary/30"
+                  className="h-11 pr-11 border-border bg-background placeholder:text-muted-foreground/60 focus-visible:ring-primary/30"
                   {...register("password")}
                 />
 
@@ -231,6 +254,19 @@ export default function LoginPage() {
               )}
             </Button>
           </form>
+
+              <p className="mt-6 text-center text-xs leading-relaxed text-muted-foreground">
+                Forgot your password or need access?
+                <br />
+                Ask your administrator to reset it or create your account.
+              </p>
+            </div>
+
+            <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Secure sign-in · Your session is protected
+            </p>
+          </div>
         </div>
       </div>
     </div>
