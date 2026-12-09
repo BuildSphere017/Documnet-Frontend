@@ -3,12 +3,7 @@ import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { Navigate, useNavigate, useLocation } from "react-router-dom"
-import {
-  Loader2,
-  Eye,
-  EyeOff,
-  ArrowRight,
-} from "lucide-react"
+import { Loader2, Eye, EyeOff, User, Lock } from "lucide-react"
 import { toast } from "sonner"
 import { isAxiosError } from "axios"
 import { getApiErrorMessage } from "@/lib/errors"
@@ -25,11 +20,22 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>
 
+/**
+ * Optional photo for the left panel: put a file at public/login-hero.jpg.
+ * Until then (or if it fails to load) a brand illustration is shown.
+ */
+const HERO_IMAGE = "/login-hero.jpg"
+
+/** Faint isometric-cube line pattern for the page background. */
+const CUBE_PATTERN =
+  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='98' viewBox='0 0 56 98'%3E%3Cpath d='M28 0 56 16v32L28 64 0 48V16zM28 64v34M0 16l28 16 28-16M28 32v32' fill='none' stroke='%2394a3b8' stroke-opacity='.28' stroke-width='1'/%3E%3C/svg%3E\")"
+
 export default function LoginPage() {
   const { user, login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [showPw, setShowPw] = useState(false)
+  const [heroFailed, setHeroFailed] = useState(false)
 
   const {
     register,
@@ -67,37 +73,59 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-muted/40 px-6 py-8 text-foreground">
-        <div className="flex flex-1 items-center justify-center">
-          <div className="w-full max-w-[24rem] animate-in fade-in-0 slide-in-from-bottom-4 duration-500 ease-out">
-            <div className="rounded-2xl border border-border bg-card p-8 shadow-xl shadow-slate-900/[0.06]">
-              <div className="mb-7 inline-flex rounded-lg dark:bg-white dark:px-2.5 dark:py-1.5">
-                <img src={logo} alt="MAKPHALT DMS" className="h-9 w-auto" />
-              </div>
+    <div
+      className="flex min-h-screen w-full items-center justify-center bg-slate-50 px-4 py-10 text-foreground dark:bg-background"
+      style={{ backgroundImage: CUBE_PATTERN }}
+    >
+      <div className="grid w-full max-w-5xl overflow-hidden rounded-2xl border border-border bg-card shadow-2xl shadow-slate-900/10 animate-in fade-in-0 zoom-in-95 duration-500 md:grid-cols-2">
+        {/* ---------- Picture panel ---------- */}
+        <div className="relative hidden min-h-[34rem] overflow-hidden bg-gradient-to-br from-[#123a8c] via-[#1d4fbf] to-[#0b2a66] md:block">
+          {!heroFailed ? (
+            <img
+              src={HERO_IMAGE}
+              alt=""
+              className="absolute inset-0 h-full w-full object-cover"
+              onError={() => setHeroFailed(true)}
+            />
+          ) : (
+            <HeroIllustration />
+          )}
+        </div>
 
-              <div className="mb-7">
-                <h2 className="font-display text-2xl font-semibold tracking-tight text-foreground">
-                  Welcome back
-                </h2>
-                <p className="mt-1.5 text-sm text-muted-foreground">
-                  Sign in to your document workspace.
-                </p>
-              </div>
+        {/* ---------- Form panel ---------- */}
+        <div className="flex flex-col justify-center px-8 py-10 sm:px-12">
+          <div className="mb-10 flex justify-center">
+            <div className="inline-flex rounded-lg dark:bg-white dark:px-3 dark:py-2">
+              <img src={logo} alt="MAKPHALT" className="h-14 w-auto" />
+            </div>
+          </div>
 
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          <div className="mb-6">
+            <h1 className="text-3xl font-semibold tracking-tight text-foreground">
+              Login
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Sign in to your document workspace
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
             <div className="space-y-1.5">
-              <Label htmlFor="username" className="text-foreground/80">
+              <Label htmlFor="username" className="sr-only">
                 Username
               </Label>
-
-              <Input
-                id="username"
-                autoComplete="username"
-                placeholder="e.g. rishabh"
-                className="h-11 border-border bg-background placeholder:text-muted-foreground/60 focus-visible:ring-primary/30"
-                {...register("username")}
-              />
-
+              <div className="relative">
+                <span className="pointer-events-none absolute inset-y-0 left-0 flex w-11 items-center justify-center border-r border-border text-muted-foreground">
+                  <User className="h-4 w-4" />
+                </span>
+                <Input
+                  id="username"
+                  autoComplete="username"
+                  placeholder="Username"
+                  className="h-11 bg-background pl-14 placeholder:text-muted-foreground/70 focus-visible:ring-primary/30"
+                  {...register("username")}
+                />
+              </div>
               {errors.username && (
                 <p className="text-xs font-medium text-destructive">
                   {errors.username.message}
@@ -106,34 +134,30 @@ export default function LoginPage() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="password" className="text-foreground/80">
+              <Label htmlFor="password" className="sr-only">
                 Password
               </Label>
-
               <div className="relative">
+                <span className="pointer-events-none absolute inset-y-0 left-0 flex w-11 items-center justify-center border-r border-border text-muted-foreground">
+                  <Lock className="h-4 w-4" />
+                </span>
                 <Input
                   id="password"
                   type={showPw ? "text" : "password"}
                   autoComplete="current-password"
-                  placeholder="••••••••"
-                  className="h-11 pr-11 border-border bg-background placeholder:text-muted-foreground/60 focus-visible:ring-primary/30"
+                  placeholder="Password"
+                  className="h-11 bg-background pl-14 pr-12 placeholder:text-muted-foreground/70 focus-visible:ring-primary/30"
                   {...register("password")}
                 />
-
                 <button
                   type="button"
                   onClick={() => setShowPw((s) => !s)}
                   aria-label={showPw ? "Hide password" : "Show password"}
-                  className="absolute right-1.5 top-1.5 flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center border-l border-border text-muted-foreground transition-colors hover:text-foreground"
                 >
-                  {showPw ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
+                  {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
-
               {errors.password && (
                 <p className="text-xs font-medium text-destructive">
                   {errors.password.message}
@@ -145,27 +169,51 @@ export default function LoginPage() {
               type="submit"
               size="lg"
               disabled={isSubmitting}
-              className="group mt-2 h-11 w-full shadow-sm"
+              className="h-11 w-full text-sm font-semibold uppercase tracking-wide"
             >
-              {isSubmitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <>
-                  Sign in
-                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-                </>
-              )}
+              {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : "Sign in"}
             </Button>
           </form>
 
-              <p className="mt-6 text-center text-xs leading-relaxed text-muted-foreground">
-                Forgot your password or need access?
-                <br />
-                Ask your administrator to reset it or create your account.
-              </p>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() =>
+              toast.info("Please ask your administrator to reset your password.")
+            }
+            className="mx-auto mt-4 text-sm font-medium text-primary hover:underline"
+          >
+            Forgot password?
+          </button>
+
+          <p className="mt-8 text-center text-xs text-muted-foreground">
+            © {new Date().getFullYear()} M.K. Petro Products India Pvt. Ltd.
+          </p>
         </div>
+      </div>
+    </div>
+  )
+}
+
+/** Brand illustration used when no photo is provided: documents + search. */
+function HeroIllustration() {
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center p-10 text-white">
+      <svg viewBox="0 0 320 240" className="w-full max-w-sm" aria-hidden="true">
+        <rect x="60" y="40" width="130" height="165" rx="12" fill="white" opacity=".12" />
+        <rect x="85" y="25" width="130" height="165" rx="12" fill="white" opacity=".2" />
+        <rect x="110" y="10" width="130" height="165" rx="12" fill="white" />
+        <rect x="128" y="34" width="70" height="8" rx="4" fill="#1d4fbf" />
+        <rect x="128" y="54" width="94" height="6" rx="3" fill="#cbd5e1" />
+        <rect x="128" y="68" width="86" height="6" rx="3" fill="#cbd5e1" />
+        <rect x="128" y="82" width="94" height="6" rx="3" fill="#cbd5e1" />
+        <rect x="128" y="104" width="60" height="22" rx="5" fill="#f97316" opacity=".9" />
+        <rect x="128" y="136" width="94" height="6" rx="3" fill="#cbd5e1" />
+        <rect x="128" y="150" width="70" height="6" rx="3" fill="#cbd5e1" />
+        <circle cx="236" cy="170" r="34" fill="none" stroke="white" strokeWidth="10" />
+        <line x1="260" y1="194" x2="292" y2="226" stroke="white" strokeWidth="12" strokeLinecap="round" />
+      </svg>
+      <p className="mt-8 text-center text-lg font-semibold">All your documents, one place</p>
+      <p className="mt-1 text-center text-sm text-white/70">Search, preview and share in seconds.</p>
     </div>
   )
 }
