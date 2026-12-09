@@ -18,7 +18,7 @@ import {
 import { PageHeader } from "@/components/common/PageHeader"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
+import { MatchBadges } from "@/components/ai/MatchBadges"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ChatThread } from "@/components/ai/ChatThread"
 import { PreviewModal } from "@/components/common/PreviewModal"
@@ -380,12 +380,7 @@ export default function AISearchPage() {
                               </span>
                             </button>
 
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              {r.matchType === "keyword" && <Badge variant="flame">Keyword</Badge>}
-                              <Badge variant="success" className="tabular-nums" title="Match confidence">
-                                {Math.round(r.confidence * 100)}%
-                              </Badge>
-                            </div>
+                            <MatchBadges relevance={r.relevance} reasons={r.reasons} confidence={r.confidence} />
                           </div>
 
                           {r.matchedParagraph && (

@@ -4,7 +4,7 @@ import { Sparkles, Download, MessageSquareText } from "lucide-react"
 
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
+import { MatchBadges, type Relevance } from "@/components/ai/MatchBadges"
 import { Skeleton } from "@/components/ui/skeleton"
 import { FileTypeIcon } from "@/components/common/FileTypeIcon"
 
@@ -30,6 +30,8 @@ export function AiResults({
       matchedParagraph: string
       confidence: number
       matchType?: string
+      relevance?: Relevance
+      reasons?: string[]
     }[]
   }
 
@@ -112,18 +114,7 @@ export function AiResults({
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <p className="truncate font-semibold">{r.title}</p>
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                    {r.matchType === "keyword" && (
-                      <Badge variant="flame" className="gap-1">
-                        <Sparkles className="h-3 w-3" />
-                        Keyword
-                      </Badge>
-                    )}
-
-                    <Badge variant="success" className="tabular-nums">
-                      {Math.round(r.confidence * 100)}% match
-                    </Badge>
-                  </div>
+                  <MatchBadges relevance={r.relevance} reasons={r.reasons} confidence={r.confidence} />
                 </div>
 
                 <p
