@@ -16,7 +16,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <AuthProvider>
           <ChatProvider>
             <App />
-            <Toaster position="top-right" richColors closeButton />
+            <Toaster />
           </ChatProvider>
         </AuthProvider>
       </QueryClientProvider>
