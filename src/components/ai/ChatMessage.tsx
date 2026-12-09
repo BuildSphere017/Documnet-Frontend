@@ -194,6 +194,11 @@ function MatchingDocuments({
   onDownload: (documentId: string) => void
   compact: boolean
 }) {
+  // Under an answer, show only clearly relevant documents (best/strong),
+  // but never fewer than 3. Older responses without tiers are shown as-is.
+  const strong = results.filter((r) => r.relevance !== "related")
+  const shown = strong.length >= 3 ? strong : results.slice(0, 3)
+
   return (
     <div className="mt-3 border-t border-border/60 pt-2.5">
       <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -201,7 +206,7 @@ function MatchingDocuments({
       </p>
 
       <ul className="space-y-1.5">
-        {results.map((r) => (
+        {shown.map((r) => (
           <li key={r.documentId} className="rounded-lg border border-border/60 bg-background/70 p-2">
             <div className="flex items-start gap-2">
               <FileText className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
@@ -209,9 +214,13 @@ function MatchingDocuments({
                 <p className="truncate text-xs font-semibold">{r.title}</p>
                 <p className="truncate text-[11px] text-muted-foreground">{r.fileName}</p>
               </div>
-              {r.matchType === "keyword" && (
-                <Badge variant="flame" className="shrink-0 text-[9px]">
-                  Keyword
+              {r.relevance && r.relevance !== "related" && (
+                <Badge
+                  variant={r.relevance === "best" ? "success" : "secondary"}
+                  className="shrink-0 text-[9px]"
+                  title={r.reasons?.length ? `Matched by ${r.reasons.join(", ")}` : undefined}
+                >
+                  {r.relevance === "best" ? "Best match" : "Strong"}
                 </Badge>
               )}
             </div>
