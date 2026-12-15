@@ -6,6 +6,7 @@ import {
   Activity,
   Loader2,
   FolderArchive,
+  FileArchive,
 } from "lucide-react"
 import { PageHeader } from "@/components/common/PageHeader"
 import { Card } from "@/components/ui/card"
@@ -13,6 +14,16 @@ import { Button } from "@/components/ui/button"
 import { exportService } from "@/services/export.service"
 import { toast } from "sonner"
 import { useAuth } from "@/context/AuthContext"
+import { useCategories } from "@/hooks/useCategories"
+import { useZipDownload } from "@/hooks/useZipDownload"
+import { saveBlob } from "@/lib/download"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 type ExportRow = Record<string, unknown>
 
 /**
@@ -52,23 +63,22 @@ async function downloadAsExcel(
   toast.success(`${filename} downloaded successfully`)
 }
 
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement("a")
-
-  link.href = url
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
 export default function ExportPage() {
   const [loading, setLoading] = useState<string | null>(null)
   const { user } = useAuth()
   const isAdmin = user?.role === "ADMIN"
+  const { data: categories } = useCategories()
+  const zip = useZipDownload()
+  const [zipCategoryId, setZipCategoryId] = useState("")
+  const zipCategory = categories?.find((c) => c.id === zipCategoryId)
+
+  const exportCategoryZip = () => {
+    if (!zipCategory) return
+    void zip.download(
+      { filter: { categoryId: zipCategory.id } },
+      `“${zipCategory.name}”`,
+    )
+  }
 
   const exportActivity = async () => {
     setLoading("activity")
@@ -117,7 +127,7 @@ export default function ExportPage() {
         return
       }
 
-      downloadBlob(blob, "Document_Inventory.xlsx")
+      saveBlob(blob, "Document_Inventory.xlsx")
       toast.success("Document inventory downloaded successfully")
     } catch {
       toast.error("Document inventory export failed")
@@ -184,6 +194,50 @@ export default function ExportPage() {
               <Download className="h-4 w-4" />
             )}
             Download as Excel (.xlsx)
+          </Button>
+        </Card>
+
+        <Card className="p-6">
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-amber-500/10 text-amber-500">
+            <FileArchive className="h-6 w-6" />
+          </div>
+
+          <h3 className="mb-1 font-semibold">Documents (ZIP)</h3>
+
+          <p className="mb-4 text-sm text-muted-foreground">
+            Every document in a category, as the original files in one ZIP.
+          </p>
+
+          <Select value={zipCategoryId} onValueChange={setZipCategoryId}>
+            <SelectTrigger aria-label="Category to download" className="mb-3">
+              <SelectValue placeholder="Choose a category" />
+            </SelectTrigger>
+            <SelectContent>
+              {(categories ?? [])
+                .filter((c) => !c.archived)
+                .map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.name}
+                    {typeof c.documentCount === "number"
+                      ? ` (${c.documentCount})`
+                      : ""}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+
+          <Button
+            onClick={exportCategoryZip}
+            disabled={!zipCategory || zip.pending || loading !== null}
+            variant="outline"
+            className="w-full"
+          >
+            {zip.pending ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4" />
+            )}
+            Download as ZIP
           </Button>
         </Card>
 

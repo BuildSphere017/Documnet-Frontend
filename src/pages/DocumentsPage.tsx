@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
-import { FileText, FolderOpen, SearchX, UploadCloud } from "lucide-react"
+import {
+  FileText,
+  FolderArchive,
+  FolderOpen,
+  Loader2,
+  SearchX,
+  UploadCloud,
+} from "lucide-react"
 import { toast } from "sonner"
 
 import { PreviewModal } from "@/components/common/PreviewModal"
@@ -48,6 +55,7 @@ import {
 import { useFavorites, useToggleFavorite } from "@/hooks/useFavorites"
 import { useTogglePin } from "@/hooks/usePin"
 import { useAiSearch } from "@/hooks/useAiSearch"
+import { useZipDownload } from "@/hooks/useZipDownload"
 import { useDebounce } from "@/hooks/useDebounce"
 import { useFolderNames } from "@/hooks/useFolderNames"
 import { useAuth } from "@/context/AuthContext"
@@ -359,74 +367,120 @@ export default function DocumentsPage() {
      SELECTION
   --------------------------------------------------------- */
 
-  const [selected, setSelected] = useState<Set<string>>(() => new Set())
+  // Keyed by document id, NOT by page or row: the selection survives
+  // paging, searching and filtering so it can be built up across pages.
+  // The document objects are kept so Move / Delete still work for
+  // selected documents that are no longer on screen.
+  const [selection, setSelection] = useState<Map<string, DocumentItem>>(
+    () => new Map(),
+  )
+  const selected = useMemo(() => new Set(selection.keys()), [selection])
+  const selectedDocs = useMemo(() => [...selection.values()], [selection])
+  // Keep selected documents current: when a selected one is (re)loaded
+  // with changes, e.g. after Move, replace the stored copy.
+  useEffect(() => {
+    setSelection((prev) => {
+      let next: Map<string, DocumentItem> | null = null
+      for (const d of docs) {
+        if (prev.has(d.id) && prev.get(d.id) !== d) {
+          next ??= new Map(prev)
+          next.set(d.id, d)
+        }
+      }
+      return next ?? prev
+    })
+  }, [docs])
 
-  // Drop selections that are no longer on screen.
-  const visibleIds = useMemo(() => docs.map((d) => d.id).join(","), [docs])
-  const [selectionScope, setSelectionScope] = useState(visibleIds)
-  if (selectionScope !== visibleIds) {
-    setSelectionScope(visibleIds)
-    const visible = new Set(docs.map((d) => d.id))
-    const kept = [...selected].filter((id) => visible.has(id))
-    if (kept.length !== selected.size) setSelected(new Set(kept))
-  }
-
-  const selectedDocs = docs.filter((d) => selected.has(d.id))
+  const offPageCount = useMemo(() => {
+    const onPage = new Set(docs.map((d) => d.id))
+    return selectedDocs.filter((d) => !onPage.has(d.id)).length
+  }, [docs, selectedDocs])
 
   const toggleSelect = (id: string) =>
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
+    setSelection((prev) => {
+      const next = new Map(prev)
+      if (next.has(id)) {
+        next.delete(id)
+      } else {
+        const doc = docs.find((d) => d.id === id)
+        if (doc) next.set(id, doc)
+      }
       return next
     })
 
+  // Header checkbox: (de)selects this page only, leaving other pages alone.
   const toggleSelectAll = () =>
-    setSelected((prev) =>
-      docs.length > 0 && docs.every((d) => prev.has(d.id))
-        ? new Set()
-        : new Set(docs.map((d) => d.id)),
-    )
+    setSelection((prev) => {
+      const next = new Map(prev)
+      const allOnPage = docs.length > 0 && docs.every((d) => prev.has(d.id))
+      for (const d of docs) {
+        if (allOnPage) next.delete(d.id)
+        else next.set(d.id, d)
+      }
+      return next
+    })
 
-  const clearSelection = () => setSelected(new Set())
+  const clearSelection = () => setSelection(new Map())
+
+  const unselect = (ids: string[]) =>
+    setSelection((prev) => {
+      if (!ids.some((id) => prev.has(id))) return prev
+      const next = new Map(prev)
+      ids.forEach((id) => next.delete(id))
+      return next
+    })
 
   /* ---------------------------------------------------------
      BULK ACTIONS
   --------------------------------------------------------- */
 
-  const [bulkDownloading, setBulkDownloading] = useState(false)
+  const zip = useZipDownload()
 
-  // Each download is a signed URL; opening them through hidden anchors
-  // lets the browser save them one after another without leaving the page.
-  const downloadSelected = async () => {
+  // One file: the normal signed-URL download. Two or more: one ZIP,
+  // built and streamed by the server.
+  const downloadSelected = () => {
     if (!selectedDocs.length) return
-    setBulkDownloading(true)
 
-    let failed = 0
-    for (const doc of selectedDocs) {
-      try {
-        const { url } = await documentService.getDirectDownloadUrl(doc.id)
-        const a = document.createElement("a")
-        a.href = url
-        a.rel = "noopener"
-        a.style.display = "none"
-        document.body.appendChild(a)
-        a.click()
-        a.remove()
-        // Give the browser a moment between downloads.
-        await new Promise((r) => setTimeout(r, 400))
-      } catch {
-        failed++
-      }
+    if (selectedDocs.length === 1) {
+      void downloadDocument(selectedDocs[0].id)
+      return
     }
 
-    setBulkDownloading(false)
-    if (failed) {
-      toast.error(
-        `${failed} of ${selectedDocs.length} download${selectedDocs.length === 1 ? "" : "s"} failed`,
-      )
-    }
+    void zip.download(
+      { documentIds: selectedDocs.map((d) => d.id) },
+      `${selectedDocs.length} documents`,
+    )
   }
+
+  // "Download all as ZIP" for the current category / folder / filters.
+  const zipFilter = useMemo(
+    () => ({
+      q: params.q,
+      categoryId: params.categoryId,
+      folderId: params.folderId,
+      // A folder download includes its sub-folders, keeping the structure.
+      includeSubfolders: params.folderId ? true : undefined,
+      tagId: params.tagId,
+      pinned: params.pinned,
+      fileType: params.fileType,
+      status: params.status,
+      docKind: params.docKind,
+    }),
+    [params],
+  )
+  const canZipAll =
+    !aiMode && total > 0 && (!!currentFolderId || categoryFilter !== "all")
+  const zipAllLabel = currentFolderId
+    ? "this folder"
+    : categories?.find((c) => c.id === categoryFilter)?.name ?? "this category"
+
+  const downloadAll = () =>
+    void zip.download(
+      { filter: zipFilter },
+      currentFolderId
+        ? "this folder and its sub-folders"
+        : `${total.toLocaleString()} document${total === 1 ? "" : "s"}`,
+    )
 
   const [bulkDeleting, setBulkDeleting] = useState(false)
 
@@ -437,6 +491,7 @@ export default function DocumentsPage() {
       deleteDoc.mutate(toDelete[0].id, {
         onSuccess: () => {
           if (detail?.id === toDelete[0].id) setDetail(null)
+          unselect([toDelete[0].id])
           setToDelete(null)
         },
       })
@@ -460,7 +515,12 @@ export default function DocumentsPage() {
       toast.warning(`Deleted ${deleted}, but ${failed} couldn't be deleted`)
     else toast.error("Couldn't delete the selected documents")
 
-    clearSelection()
+    // Keep the ones that failed selected so they can be retried.
+    unselect(
+      toDelete
+        .filter((_, i) => results[i].status === "fulfilled")
+        .map((d) => d.id),
+    )
     setToDelete(null)
   }
 
@@ -633,6 +693,31 @@ export default function DocumentsPage() {
         </div>
       )}
 
+      {canZipAll && (
+        <div className="mb-4 flex justify-end">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={downloadAll}
+            disabled={zip.pending}
+            title={
+              anyFilterActive
+                ? "Includes every document matching the current search and filters, on all pages"
+                : undefined
+            }
+          >
+            {zip.pending ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <FolderArchive className="h-4 w-4" />
+            )}
+            {currentFolderId
+              ? "Download folder as ZIP (incl. sub-folders)"
+              : `Download all in ${zipAllLabel} as ZIP (${total.toLocaleString()})`}
+          </Button>
+        </div>
+      )}
+
       <DocumentFilters
         ref={searchRef}
         search={search}
@@ -782,8 +867,9 @@ export default function DocumentsPage() {
       {!aiMode && (
         <BulkActionBar
           count={selectedDocs.length}
+          offPageCount={offPageCount}
           onDownload={downloadSelected}
-          downloading={bulkDownloading}
+          downloading={zip.pending}
           onMove={isAdmin ? () => setMoveFor(selectedDocs) : undefined}
           onDelete={isAdmin ? () => setToDelete(selectedDocs) : undefined}
           onClear={clearSelection}

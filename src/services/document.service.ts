@@ -1,6 +1,37 @@
 import { api } from "@/lib/api"
 import type { DocKind, DocumentItem, Paginated } from "@/types"
 
+/** Filters accepted by the ZIP endpoint (same meaning as the list's). */
+export interface DocumentZipFilter {
+  q?: string
+  categoryId?: string
+  folderId?: string
+  /** With folderId: include sub-folders too, keeping their structure. */
+  includeSubfolders?: boolean
+  tagId?: string
+  pinned?: boolean
+  fileType?: DocumentItem["fileType"]
+  status?: DocumentItem["status"]
+  docKind?: DocKind
+}
+
+/** Answer from POST /documents/download-zip/prepare. */
+export interface PreparedZip {
+  /** Single-use link, valid for 2 minutes. */
+  url: string
+  expiresAt: string
+  fileName: string
+  fileCount: number
+  /** Requested documents that were missing or not accessible. */
+  unavailableCount: number
+  totalBytes: number
+}
+
+/** Either an explicit selection or "everything matching these filters". */
+export type DocumentZipRequest =
+  | { documentIds: string[] }
+  | { filter: DocumentZipFilter }
+
 export interface ListDocumentsParams {
   q?: string
   categoryId?: string
@@ -210,6 +241,28 @@ export const documentService = {
     id: string
   ): Promise<DocumentUrlResult> {
     return this.getDownloadUrl(id, true)
+  },
+
+  // ─────────────────────────────────────────────
+  // DOWNLOAD SEVERAL DOCUMENTS AS ONE ZIP
+  //
+  // Step 1: the server checks access and limits and returns a single-use,
+  // 2-minute link. Step 2 (startNativeDownload) hands that link to the
+  // browser, which streams the ZIP straight to disk. No storage URL or
+  // key ever reaches the browser.
+  // ─────────────────────────────────────────────
+  async prepareZip(request: DocumentZipRequest): Promise<PreparedZip> {
+    const { data } = await api.post<PreparedZip>(
+      "/documents/download-zip/prepare",
+      request
+    )
+
+    // A relative link is relative to the API base URL.
+    const url = /^https?:\/\//i.test(data.url)
+      ? data.url
+      : `${String(api.defaults.baseURL ?? "").replace(/\/+$/, "")}${data.url}`
+
+    return { ...data, url: new URL(url, window.location.origin).toString() }
   },
 
   // ─────────────────────────────────────────────

@@ -1,13 +1,24 @@
-import { Download, FolderInput, Loader2, Trash2, X } from "lucide-react"
+import {
+  Download,
+  FolderArchive,
+  FolderInput,
+  Loader2,
+  Trash2,
+  X,
+} from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 
 /**
  * Sticky bar shown while documents are selected. Move and Delete are
  * only rendered when their handlers are given (admins).
+ *
+ * The selection can span pages; `offPageCount` says how many of the
+ * selected documents are not on the current page.
  */
 export function BulkActionBar({
   count,
+  offPageCount = 0,
   onDownload,
   onMove,
   onDelete,
@@ -15,6 +26,7 @@ export function BulkActionBar({
   downloading,
 }: {
   count: number
+  offPageCount?: number
   onDownload: () => void
   onMove?: () => void
   onDelete?: () => void
@@ -31,6 +43,11 @@ export function BulkActionBar({
     >
       <span className="px-1.5 text-sm font-medium" aria-live="polite">
         {count} selected
+        {offPageCount > 0 && (
+          <span className="ml-1 font-normal text-muted-foreground">
+            ({offPageCount} on other pages)
+          </span>
+        )}
       </span>
 
       <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
@@ -40,13 +57,20 @@ export function BulkActionBar({
         variant="ghost"
         onClick={onDownload}
         disabled={downloading}
+        title={
+          count > 1
+            ? `Download all ${count} selected documents as one ZIP file`
+            : undefined
+        }
       >
         {downloading ? (
           <Loader2 className="h-4 w-4 animate-spin" />
+        ) : count > 1 ? (
+          <FolderArchive className="h-4 w-4" />
         ) : (
           <Download className="h-4 w-4" />
         )}
-        Download
+        {downloading ? "Preparing ZIP…" : count > 1 ? "Download ZIP" : "Download"}
       </Button>
 
       {onMove && (
