@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
+import { useQueryClient } from "@tanstack/react-query"
 import {
   FileText,
   FolderArchive,
@@ -31,10 +32,7 @@ import {
 } from "@/components/documents/DocumentTable"
 import { DocumentDetailPanel } from "@/components/documents/DocumentDetailPanel"
 import { BulkActionBar } from "@/components/documents/BulkActionBar"
-import {
-  filterUploadableFiles,
-  isFileDrag,
-} from "@/components/documents/uploadFiles"
+import { filterUploadableFiles } from "@/components/documents/uploadFiles"
 import type {
   DocumentActions,
   DocumentFileKindFilter,
@@ -58,12 +56,16 @@ import { useAiSearch } from "@/hooks/useAiSearch"
 import { useZipDownload } from "@/hooks/useZipDownload"
 import { useDebounce } from "@/hooks/useDebounce"
 import { useFolderNames } from "@/hooks/useFolderNames"
+import { usePageFileDrop } from "@/hooks/usePageFileDrop"
+import { useDocumentSelection } from "@/hooks/useDocumentSelection"
+import { useUploadLimits } from "@/hooks/useUploadLimits"
 import { useAuth } from "@/context/AuthContext"
 import {
   documentService,
   type DocumentSortKey,
 } from "@/services/document.service"
 import { cn } from "@/lib/utils"
+import { BULK_CONCURRENCY, mapWithConcurrency } from "@/lib/pool"
 
 import type { DocKind, DocumentItem } from "@/types"
 import { DOC_KIND_VALUES } from "@/components/documents/keyFields"
@@ -109,6 +111,15 @@ function parseOption<T extends string>(
 ): T | undefined {
   return options.find((o) => o === value)
 }
+/** URL params that don't change which documents are listed. */
+const NON_QUERY_PARAMS = new Set(["page", "upload"])
+
+/** `?page=` as a positive whole number (1 when missing or invalid). */
+function parsePage(value: string | null): number {
+  const n = Number(value)
+  return Number.isInteger(n) && n >= 1 ? n : 1
+}
+
 const VIEW_STORAGE_KEY = "dms.documents.view"
 
 function readStoredView(): DocumentView {
@@ -134,8 +145,9 @@ function isTypingTarget(target: EventTarget | null) {
 
 
 export default function DocumentsPage() {
-  const { user, hasRole } = useAuth()
+  const { hasRole } = useAuth()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
 
   const currentFolderId = searchParams.get("folderId") || undefined
@@ -160,10 +172,8 @@ export default function DocumentsPage() {
     : undefined
 
   const isAdmin = hasRole("ADMIN")
-  const isCRM =
-    user?.department?.trim().toUpperCase() === "CRM" ||
-    user?.dept?.name?.trim().toUpperCase() === "CRM"
-  const canUpload = isAdmin || isCRM
+  // Uploads are admin-only (mirrors the API rule).
+  const canUpload = isAdmin
 
   const { data: categories } = useCategories()
   const { data: tags } = useTags()
@@ -181,6 +191,11 @@ export default function DocumentsPage() {
             if (value === null || value === "") next.delete(key)
             else next.set(key, value)
           }
+          // A new search / filter / sort starts again at page 1.
+          const changesQuery = Object.keys(changes).some(
+            (key) => !NON_QUERY_PARAMS.has(key),
+          )
+          if (changesQuery && !("page" in changes)) next.delete("page")
           return next
         },
         { replace: true },
@@ -241,13 +256,11 @@ export default function DocumentsPage() {
      PAGING (resets whenever the query changes)
   --------------------------------------------------------- */
 
-  const [page, setPage] = useState(1)
-  const queryKey = `${currentFolderId ?? ""}|${categoryFilter}|${tagFilter}|${debounced}|${pinnedOnly}|${fileType}|${status}|${docKind}|${sortBy ?? ""}|${sortDir ?? ""}`
-  const [pageQueryKey, setPageQueryKey] = useState(queryKey)
-  if (pageQueryKey !== queryKey) {
-    setPageQueryKey(queryKey)
-    setPage(1)
-  }
+  // The page lives in the URL (?page=) so refresh / Back keep it;
+  // updateParams drops it whenever a filter, search or sort changes.
+  const page = parsePage(searchParams.get("page"))
+  const setPage = (p: number) =>
+    updateParams({ page: p > 1 ? String(p) : null })
 
   const params = useMemo(
     () => ({
@@ -284,12 +297,23 @@ export default function DocumentsPage() {
     isLoading,
     isFetching,
     isError,
+    isPlaceholderData,
     error: listError,
     refetch,
   } = useDocuments(params)
 
   const total = data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+
+  // Past the last page (e.g. after deleting its last documents, or an old
+  // link): go to the last page that exists.
+  const pageOutOfRange =
+    !!data && !isPlaceholderData && !isError && page > totalPages
+  useEffect(() => {
+    if (pageOutOfRange) {
+      updateParams({ page: totalPages > 1 ? String(totalPages) : null })
+    }
+  }, [pageOutOfRange, totalPages, updateParams])
 
   // Every filter and the sort order are applied by the API across the
   // whole library, so this is exactly the current page of results.
@@ -367,68 +391,15 @@ export default function DocumentsPage() {
      SELECTION
   --------------------------------------------------------- */
 
-  // Keyed by document id, NOT by page or row: the selection survives
-  // paging, searching and filtering so it can be built up across pages.
-  // The document objects are kept so Move / Delete still work for
-  // selected documents that are no longer on screen.
-  const [selection, setSelection] = useState<Map<string, DocumentItem>>(
-    () => new Map(),
-  )
-  const selected = useMemo(() => new Set(selection.keys()), [selection])
-  const selectedDocs = useMemo(() => [...selection.values()], [selection])
-  // Keep selected documents current: when a selected one is (re)loaded
-  // with changes, e.g. after Move, replace the stored copy.
-  useEffect(() => {
-    setSelection((prev) => {
-      let next: Map<string, DocumentItem> | null = null
-      for (const d of docs) {
-        if (prev.has(d.id) && prev.get(d.id) !== d) {
-          next ??= new Map(prev)
-          next.set(d.id, d)
-        }
-      }
-      return next ?? prev
-    })
-  }, [docs])
-
-  const offPageCount = useMemo(() => {
-    const onPage = new Set(docs.map((d) => d.id))
-    return selectedDocs.filter((d) => !onPage.has(d.id)).length
-  }, [docs, selectedDocs])
-
-  const toggleSelect = (id: string) =>
-    setSelection((prev) => {
-      const next = new Map(prev)
-      if (next.has(id)) {
-        next.delete(id)
-      } else {
-        const doc = docs.find((d) => d.id === id)
-        if (doc) next.set(id, doc)
-      }
-      return next
-    })
-
-  // Header checkbox: (de)selects this page only, leaving other pages alone.
-  const toggleSelectAll = () =>
-    setSelection((prev) => {
-      const next = new Map(prev)
-      const allOnPage = docs.length > 0 && docs.every((d) => prev.has(d.id))
-      for (const d of docs) {
-        if (allOnPage) next.delete(d.id)
-        else next.set(d.id, d)
-      }
-      return next
-    })
-
-  const clearSelection = () => setSelection(new Map())
-
-  const unselect = (ids: string[]) =>
-    setSelection((prev) => {
-      if (!ids.some((id) => prev.has(id))) return prev
-      const next = new Map(prev)
-      ids.forEach((id) => next.delete(id))
-      return next
-    })
+  const {
+    selected,
+    selectedDocs,
+    offPageCount,
+    toggleSelect,
+    toggleSelectAll,
+    clearSelection,
+    unselect,
+  } = useDocumentSelection(docs)
 
   /* ---------------------------------------------------------
      BULK ACTIONS
@@ -500,15 +471,25 @@ export default function DocumentsPage() {
 
     // Several at once: call the API directly so we show one summary toast.
     setBulkDeleting(true)
-    const results = await Promise.allSettled(
-      toDelete.map((d) => documentService.remove(d.id)),
+    const results = await mapWithConcurrency(
+      toDelete,
+      BULK_CONCURRENCY,
+      (d) => documentService.remove(d.id),
     )
     setBulkDeleting(false)
 
     const failed = results.filter((r) => r.status === "rejected").length
     const deleted = results.length - failed
+    const deletedIds = toDelete
+      .filter((_, i) => results[i].status === "fulfilled")
+      .map((d) => d.id)
 
-    await refetch()
+    // Same invalidations as a single delete (useDeleteDocument).
+    if (deleted > 0) {
+      void queryClient.invalidateQueries({ queryKey: ["documents"] })
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] })
+    }
+    if (detail && deletedIds.includes(detail.id)) setDetail(null)
 
     if (failed === 0) toast.success(`Deleted ${deleted} documents`)
     else if (deleted > 0)
@@ -516,11 +497,7 @@ export default function DocumentsPage() {
     else toast.error("Couldn't delete the selected documents")
 
     // Keep the ones that failed selected so they can be retried.
-    unselect(
-      toDelete
-        .filter((_, i) => results[i].status === "fulfilled")
-        .map((d) => d.id),
-    )
+    unselect(deletedIds)
     setToDelete(null)
   }
 
@@ -561,8 +538,6 @@ export default function DocumentsPage() {
   const [uploadOpen, setUploadOpen] = useState(false)
   const [droppedFiles, setDroppedFiles] = useState<File[]>([])
   const [dropKey, setDropKey] = useState(0)
-  const [pageDragging, setPageDragging] = useState(false)
-  const dragDepth = useRef(0)
 
   const openUpload = useCallback((files: File[] = []) => {
     setDroppedFiles(files)
@@ -578,43 +553,17 @@ export default function DocumentsPage() {
     if (canUpload) openUpload()
   }, [wantsUpload, canUpload, openUpload, updateParams])
 
-  useEffect(() => {
-    if (!canUpload) return
-
-    const onDragEnter = (e: DragEvent) => {
-      if (!isFileDrag(e)) return
-      e.preventDefault()
-      dragDepth.current++
-      setPageDragging(true)
-    }
-    const onDragOver = (e: DragEvent) => {
-      if (isFileDrag(e)) e.preventDefault()
-    }
-    const onDragLeave = (e: DragEvent) => {
-      if (!isFileDrag(e)) return
-      dragDepth.current = Math.max(0, dragDepth.current - 1)
-      if (dragDepth.current === 0) setPageDragging(false)
-    }
-    const onDrop = (e: DragEvent) => {
-      if (!isFileDrag(e)) return
-      e.preventDefault()
-      dragDepth.current = 0
-      setPageDragging(false)
-      const files = filterUploadableFiles(Array.from(e.dataTransfer?.files ?? []))
+  const uploadLimits = useUploadLimits(canUpload)
+  const pageDragging = usePageFileDrop({
+    enabled: canUpload,
+    // The open sheet has its own drop zones; a drop elsewhere must not
+    // reopen (and reset) it.
+    suspended: uploadOpen,
+    onDrop: (dropped) => {
+      const files = filterUploadableFiles(dropped, undefined, uploadLimits)
       if (files.length) openUpload(files)
-    }
-
-    window.addEventListener("dragenter", onDragEnter)
-    window.addEventListener("dragover", onDragOver)
-    window.addEventListener("dragleave", onDragLeave)
-    window.addEventListener("drop", onDrop)
-    return () => {
-      window.removeEventListener("dragenter", onDragEnter)
-      window.removeEventListener("dragover", onDragOver)
-      window.removeEventListener("dragleave", onDragLeave)
-      window.removeEventListener("drop", onDrop)
-    }
-  }, [canUpload, openUpload])
+    },
+  })
 
   /* ---------------------------------------------------------
      KEYBOARD SHORTCUTS: "/" search, "u" upload
@@ -846,7 +795,7 @@ export default function DocumentsPage() {
             variant="outline"
             size="sm"
             disabled={page <= 1}
-            onClick={() => setPage((p) => p - 1)}
+            onClick={() => setPage(page - 1)}
           >
             Previous
           </Button>
@@ -857,7 +806,7 @@ export default function DocumentsPage() {
             variant="outline"
             size="sm"
             disabled={page >= totalPages}
-            onClick={() => setPage((p) => p + 1)}
+            onClick={() => setPage(Math.min(page + 1, totalPages))}
           >
             Next
           </Button>
@@ -973,8 +922,9 @@ export default function DocumentsPage() {
             ? moveFor[0].folderId ?? currentFolderId ?? null
             : currentFolderId ?? null
         }
-        onClose={() => {
-          if ((moveFor?.length ?? 0) > 1) clearSelection()
+        onClose={(movedIds) => {
+          // Only unselect what was actually moved; failures stay selected.
+          if (movedIds) unselect(movedIds)
           setMoveFor(null)
         }}
       />

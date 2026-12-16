@@ -25,6 +25,7 @@ import { useDepartments } from "@/hooks/useDepartments"
 import { useUsers, useCreateUser, useUserActions } from "@/hooks/useUsers"
 import type { UserWithAccess } from "@/services/user.service"
 import { getInitials, cn } from "@/lib/utils"
+import { useAuth } from "@/context/AuthContext"
 
 const schema = z.object({
   fullName: z.string().min(2, "Enter a full name"),
@@ -43,6 +44,7 @@ export default function UsersPage() {
   const { data: users, isLoading, isError, error, refetch, isFetching } = useUsers()
   const createUser = useCreateUser()
   const actions = useUserActions()
+  const { user: me } = useAuth()
 
   const [selectedCats, setSelectedCats] = useState<string[]>([])
   const [selectedDept, setSelectedDept] = useState<string>("")
@@ -50,6 +52,7 @@ export default function UsersPage() {
   const [resetFor, setResetFor] = useState<UserWithAccess | null>(null)
   const [resetPw, setResetPw] = useState("")
   const [toDelete, setToDelete] = useState<UserWithAccess | null>(null)
+  const [toDisable, setToDisable] = useState<UserWithAccess | null>(null)
 
   const { register, handleSubmit, reset, formState: { errors } } =
     useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: { role: "SALES" } })
@@ -201,18 +204,25 @@ export default function UsersPage() {
                     <Button size="sm" variant="outline" onClick={() => { setResetFor(u); setResetPw("") }}>
                       <KeyRound className="h-3.5 w-3.5" /> Reset
                     </Button>
-                    {u.status === "ACTIVE" ? (
-                      <Button size="sm" variant="outline" onClick={() => actions.disable.mutate(u.id)}>
-                        <Ban className="h-3.5 w-3.5" /> Disable
-                      </Button>
+                    {/* No disabling / deleting your own account (lock-out). */}
+                    {u.id === me?.id ? (
+                      <Badge variant="outline" className="self-center">You</Badge>
                     ) : (
-                      <Button size="sm" variant="outline" onClick={() => actions.enable.mutate(u.id)}>
-                        <CircleCheck className="h-3.5 w-3.5" /> Enable
-                      </Button>
+                      <>
+                        {u.status === "ACTIVE" ? (
+                          <Button size="sm" variant="outline" onClick={() => setToDisable(u)}>
+                            <Ban className="h-3.5 w-3.5" /> Disable
+                          </Button>
+                        ) : (
+                          <Button size="sm" variant="outline" disabled={actions.enable.isPending} onClick={() => actions.enable.mutate(u.id)}>
+                            <CircleCheck className="h-3.5 w-3.5" /> Enable
+                          </Button>
+                        )}
+                        <Button size="sm" variant="ghost" className="text-destructive hover:bg-destructive/10" onClick={() => setToDelete(u)}>
+                          <Trash2 className="h-3.5 w-3.5" /> Delete
+                        </Button>
+                      </>
                     )}
-                    <Button size="sm" variant="ghost" className="text-destructive hover:bg-destructive/10" onClick={() => setToDelete(u)}>
-                      <Trash2 className="h-3.5 w-3.5" /> Delete
-                    </Button>
                   </div>
                 </div>
               </Card>
@@ -244,6 +254,24 @@ export default function UsersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!toDisable}
+        onOpenChange={(o) => !o && setToDisable(null)}
+        title={`Disable ${toDisable?.fullName}?`}
+        description="They are signed out and can't sign in until you enable the account again."
+        confirmLabel="Disable user"
+        destructive
+        loading={actions.disable.isPending}
+        onConfirm={() =>
+          toDisable &&
+          actions.disable.mutate(toDisable.id, {
+            // Errors (e.g. the server refusing to disable the last admin)
+            // are shown by the mutation's toast.
+            onSettled: () => setToDisable(null),
+          })
+        }
+      />
 
       <ConfirmDialog
         open={!!toDelete}

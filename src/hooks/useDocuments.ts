@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query"
 
 import { toast } from "sonner"
-import { getApiErrorMessage } from "@/lib/errors"
+import { getApiErrorMessage, isCancelledRequest } from "@/lib/errors"
 
 import {
   documentService,
@@ -42,12 +42,14 @@ export function useUploadDocument(
   const qc = useQueryClient()
 
   return useMutation({
-    mutationFn: (
-      p: UploadDocumentPayload
-    ) =>
+    mutationFn: ({
+      signal,
+      ...p
+    }: UploadDocumentPayload & { signal?: AbortSignal }) =>
       documentService.upload(
         p,
-        onProgress
+        onProgress,
+        signal
       ),
 
     onSuccess: () => {
@@ -65,6 +67,10 @@ export function useUploadDocument(
     },
 
     onError: (e: unknown) => {
+      if (isCancelledRequest(e)) {
+        toast.info("Upload cancelled")
+        return
+      }
       toast.error(getApiErrorMessage(e, "Upload failed"))
     },
   })
@@ -119,16 +125,19 @@ export function useBulkUpload(
       files,
       categoryId,
       folderId,
+      signal,
     }: {
       files: File[]
       categoryId?: string
       folderId?: string
+      signal?: AbortSignal
     }) =>
       documentService.bulkUpload(
         files,
         categoryId,
         folderId,
-        onProgress
+        onProgress,
+        signal
       ),
 
     onSuccess: (data) => {
@@ -173,7 +182,9 @@ export function useBulkUpload(
         // Never report success when some files did not make it
         const names = failed
           .slice(0, 5)
-          .map((r) => r.fileName)
+          .map((r) =>
+            r.message ? `${r.fileName} (${r.message})` : r.fileName,
+          )
           .join(", ")
         const more =
           failed.length > 5
@@ -200,6 +211,10 @@ export function useBulkUpload(
     },
 
     onError: (e: unknown) => {
+      if (isCancelledRequest(e)) {
+        toast.info("Upload cancelled")
+        return
+      }
       toast.error(getApiErrorMessage(e, "Bulk upload failed"))
     },
   })

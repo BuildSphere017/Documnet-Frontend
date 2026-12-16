@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Check, Copy, Link2, Loader2 } from "lucide-react"
 import { toast } from "sonner"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import {
   Dialog,
@@ -20,22 +21,29 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { documentService, type ShareResult } from "@/services/document.service"
+import {
+  documentService,
+  type ShareLink,
+  type ShareResult,
+} from "@/services/document.service"
 import { copyLink } from "@/lib/share"
 import { getApiErrorMessage } from "@/lib/errors"
 import type { DocumentItem } from "@/types"
 
-type ExpiryChoice = "24" | "168" | "720" | "custom" | "never"
-
 /** Backend limit: expiresInHours must be 1..8760 (one year). */
 const MAX_HOURS = 8760
+
+type ExpiryChoice = "24" | "168" | "720" | "8760" | "custom"
+
+/** Every link expires; 7 days matches the server's default. */
+const DEFAULT_EXPIRY: ExpiryChoice = "168"
 
 const EXPIRY_LABELS: Record<ExpiryChoice, string> = {
   "24": "1 day",
   "168": "7 days",
   "720": "30 days",
+  "8760": "1 year (maximum)",
   custom: "Pick a date",
-  never: "Never expires",
 }
 
 function toDateInputValue(d: Date) {
@@ -54,7 +62,7 @@ export function ShareDialog({
   doc: DocumentItem | null
   onOpenChange: (open: boolean) => void
 }) {
-  const [expiry, setExpiry] = useState<ExpiryChoice>("168")
+  const [expiry, setExpiry] = useState<ExpiryChoice>(DEFAULT_EXPIRY)
   const [customDate, setCustomDate] = useState("")
   const [password, setPassword] = useState("")
   const [maxViews, setMaxViews] = useState("")
@@ -63,11 +71,20 @@ export function ShareDialog({
     (ShareResult & { link: string; maxViews?: number }) | null
   >(null)
   const [copied, setCopied] = useState(false)
+  const queryClient = useQueryClient()
+
+  // Bumped whenever the dialog closes or switches document, so a slow
+  // "create link" response for an earlier one is ignored.
+  const sessionRef = useRef(0)
+  useEffect(() => {
+    sessionRef.current++
+  }, [doc])
 
   // Reset the form every time the dialog opens for a document.
   useEffect(() => {
     if (!doc) return
-    setExpiry("168")
+    setCreating(false)
+    setExpiry(DEFAULT_EXPIRY)
     setCustomDate("")
     setPassword("")
     setMaxViews("")
@@ -81,8 +98,7 @@ export function ShareDialog({
     new Date(today.getTime() + MAX_HOURS * 3_600_000),
   )
 
-  const expiryHours = (): number | undefined | "invalid" => {
-    if (expiry === "never") return undefined
+  const expiryHours = (): number | "invalid" => {
     if (expiry !== "custom") return Number(expiry)
     if (!customDate) return "invalid"
     // Expire at the end of the chosen day (local time).
@@ -102,6 +118,8 @@ export function ShareDialog({
   const create = async () => {
     // canCreate already rules out an invalid expiry, which narrows `hours`.
     if (!doc || !canCreate) return
+    const session = sessionRef.current
+    const isStale = () => sessionRef.current !== session
     setCreating(true)
     try {
       const res = await documentService.share(doc.id, {
@@ -109,8 +127,13 @@ export function ShareDialog({
         password: password.trim() || undefined,
         maxViews: viewsNumber,
       })
+      // Closed, or now showing another document: drop this result.
+      if (isStale()) return
       const link = absoluteLink(res.url)
       setResult({ ...res, link, maxViews: viewsNumber })
+      void queryClient.invalidateQueries({
+        queryKey: ["document-shares", doc.id],
+      })
       // Best effort: copy straight away so one click is usually enough.
       try {
         await navigator.clipboard.writeText(link)
@@ -119,9 +142,10 @@ export function ShareDialog({
         /* user can press Copy */
       }
     } catch (err) {
+      if (isStale()) return
       toast.error(getApiErrorMessage(err, "Couldn't create a share link"))
     } finally {
-      setCreating(false)
+      if (!isStale()) setCreating(false)
     }
   }
 
@@ -140,7 +164,7 @@ export function ShareDialog({
 
   return (
     <Dialog open={!!doc} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Link2 className="h-4 w-4 text-primary" />
@@ -308,7 +332,102 @@ export function ShareDialog({
             </DialogFooter>
           </div>
         )}
+
+        {doc && <ActiveLinks docId={doc.id} />}
       </DialogContent>
     </Dialog>
+  )
+}
+
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  })
+}
+
+function describeLink(link: ShareLink) {
+  const parts = [
+    link.expiresAt ? `Expires ${formatDate(link.expiresAt)}` : "No expiry",
+    link.maxViews
+      ? `${link.viewCount} of ${link.maxViews} views`
+      : `${link.viewCount} view${link.viewCount === 1 ? "" : "s"}`,
+  ]
+  if (link.passwordProtected) parts.push("password")
+  if (link.createdBy?.fullName) parts.push(`by ${link.createdBy.fullName}`)
+  return parts.join(" · ")
+}
+
+/**
+ * Links that still work for this document (admins see everyone's, others
+ * their own), each with a Revoke button.
+ */
+function ActiveLinks({ docId }: { docId: string }) {
+  const queryClient = useQueryClient()
+  const queryKey = ["document-shares", docId]
+
+  const { data: links, isLoading, isError } = useQuery({
+    queryKey,
+    queryFn: () => documentService.listShares(docId),
+  })
+
+  const revoke = useMutation({
+    mutationFn: (shareId: string) => documentService.revokeShare(docId, shareId),
+    onSuccess: () => {
+      toast.success("Link revoked")
+      void queryClient.invalidateQueries({ queryKey })
+    },
+    onError: (e: unknown) =>
+      toast.error(getApiErrorMessage(e, "Couldn't revoke the link")),
+  })
+
+  if (isLoading) {
+    return (
+      <p className="border-t border-border pt-3 text-xs text-muted-foreground">
+        Loading active links…
+      </p>
+    )
+  }
+
+  if (isError || !links?.length) return null
+
+  return (
+    <section className="space-y-2 border-t border-border pt-3" aria-labelledby="share-active-links">
+      <h3 id="share-active-links" className="text-sm font-medium">
+        Active links ({links.length})
+      </h3>
+      <ul className="space-y-2">
+        {links.map((link) => {
+          const revoking = revoke.isPending && revoke.variables === link.id
+          return (
+            <li
+              key={link.id}
+              className="flex items-center gap-2 rounded-lg border border-border p-2"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-mono text-xs" title={absoluteLink(link.url)}>
+                  {absoluteLink(link.url)}
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  {describeLink(link)}
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 shrink-0 px-2 text-xs text-destructive hover:bg-destructive/10"
+                disabled={revoke.isPending}
+                onClick={() => revoke.mutate(link.id)}
+                aria-label={`Revoke link created ${formatDate(link.createdAt)}`}
+              >
+                {revoking && <Loader2 className="h-3 w-3 animate-spin" />}
+                Revoke
+              </Button>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }

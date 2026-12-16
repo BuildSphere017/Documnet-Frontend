@@ -68,6 +68,20 @@ export function ChatThread({
   // Show "Searching…" only until the answer starts to appear.
   const searching = chat.pending && !(lastTurn?.role === "assistant" && lastTurn.streaming)
 
+  // Screen readers hear one short message when an answer finishes, not
+  // every streamed word. Empty while answering, so each new answer is
+  // announced again.
+  const announcement =
+    !chat.pending && lastTurn?.role === "assistant"
+      ? lastTurn.error
+        ? "The answer failed"
+        : lastTurn.errorNote
+          ? "The answer was interrupted"
+          : lastTurn.stopped
+            ? "Answer stopped"
+            : "Answer ready"
+      : ""
+
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
       {chat.scope && (
@@ -90,6 +104,10 @@ export function ChatThread({
         </div>
       )}
 
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
+
       <div
         ref={scrollRef}
         onScroll={onScroll}
@@ -97,9 +115,9 @@ export function ChatThread({
           layout === "panel" && "flex-1 overflow-y-auto",
           compact ? "space-y-3 p-3" : "space-y-4 p-4 sm:p-5",
         )}
-        aria-live="polite"
         aria-busy={chat.pending}
       >
+
         {empty && !chat.pending ? (
           showStarters ? (
             <StarterQuestions onPick={chat.send} scopedTitle={chat.scope?.title} compact={compact} />

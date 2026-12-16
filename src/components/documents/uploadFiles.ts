@@ -1,10 +1,6 @@
 import { toast } from "sonner"
 
-import {
-  BULK_UPLOAD_MAX_FILES,
-  MAX_UPLOAD_BYTES,
-  MAX_UPLOAD_MB,
-} from "@/config/upload"
+import { DEFAULT_UPLOAD_LIMITS, type UploadLimits } from "@/config/upload"
 
 /** File types the upload inputs accept. */
 export const UPLOAD_ACCEPT =
@@ -24,13 +20,16 @@ export const isLegacyPpt = (f: File) =>
  */
 export function filterUploadableFiles(
   incoming: File[],
-  room: number = BULK_UPLOAD_MAX_FILES,
+  room?: number,
+  limits: UploadLimits = DEFAULT_UPLOAD_LIMITS,
 ): File[] {
+  const { maxBytes, maxMb, maxFiles } = limits
+  room ??= maxFiles
   const legacyPpt = incoming.filter(isLegacyPpt)
   const candidates = incoming.filter((f) => !isLegacyPpt(f))
 
-  const tooBig = candidates.filter((f) => f.size > MAX_UPLOAD_BYTES)
-  const okSize = candidates.filter((f) => f.size <= MAX_UPLOAD_BYTES)
+  const tooBig = candidates.filter((f) => f.size > maxBytes)
+  const okSize = candidates.filter((f) => f.size <= maxBytes)
 
   if (legacyPpt.length) {
     const names = legacyPpt.slice(0, 3).map((f) => f.name).join(", ")
@@ -46,13 +45,13 @@ export function filterUploadableFiles(
     const names = tooBig.slice(0, 3).map((f) => f.name).join(", ")
     const more = tooBig.length > 3 ? ` and ${tooBig.length - 3} more` : ""
     toast.warning(
-      `Skipped ${tooBig.length} file${tooBig.length === 1 ? "" : "s"} over ${MAX_UPLOAD_MB} MB: ${names}${more}`,
+      `Skipped ${tooBig.length} file${tooBig.length === 1 ? "" : "s"} over ${maxMb} MB: ${names}${more}`,
     )
   }
 
   if (overLimit > 0) {
     toast.warning(
-      `You can upload up to ${BULK_UPLOAD_MAX_FILES} files at once. ${overLimit} file${overLimit === 1 ? " was" : "s were"} not added.`,
+      `You can upload up to ${maxFiles} files at once. ${overLimit} file${overLimit === 1 ? " was" : "s were"} not added.`,
     )
   }
 

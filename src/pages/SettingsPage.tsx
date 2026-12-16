@@ -16,6 +16,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { settingsService } from "@/services/settings.service"
 import { useTheme } from "@/context/ThemeProvider"
+import { useAuth } from "@/context/AuthContext"
+import { useNavigate } from "react-router-dom"
 import { cn } from "@/lib/utils"
 import { getApiErrorMessage } from "@/lib/errors"
 
@@ -85,9 +87,17 @@ function ProfileTab() {
 
 function SecurityTab() {
   const { register, handleSubmit, reset, formState: { errors } } = useForm<z.infer<typeof pwSchema>>({ resolver: zodResolver(pwSchema) })
+  const { logout } = useAuth()
+  const navigate = useNavigate()
   const change = useMutation({
     mutationFn: (v: z.infer<typeof pwSchema>) => settingsService.changePassword(v.currentPassword, v.newPassword),
-    onSuccess: () => { toast.success("Password changed"); reset() },
+    // The server revokes every session on a password change, so sign out
+    // here too and ask for the new password (LoginPage shows the notice).
+    onSuccess: async () => {
+      reset()
+      await logout()
+      navigate("/login?notice=password-changed", { replace: true })
+    },
     onError: (e: unknown) => toast.error(getApiErrorMessage(e, "Couldn't change password")),
   })
   return (

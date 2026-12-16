@@ -13,6 +13,9 @@ const GEMINI_BASE = "https://generativelanguage.googleapis.com/"
 const ALLOWED_PATH =
   /^v1beta\/models\/[A-Za-z0-9._-]+:(generateContent|streamGenerateContent|embedContent|batchEmbedContents)(\?alt=sse)?$/
 
+/** Largest request body forwarded (Vercel functions cap bodies at ~4.5 MB). */
+const MAX_BODY_BYTES = 4 * 1024 * 1024
+
 function secretMatches(given) {
   const expected = process.env.GEMINI_RELAY_SECRET || ""
   if (!expected || !given) return false
@@ -41,15 +44,31 @@ export async function POST(request) {
   const apiKey = request.headers.get("x-goog-api-key")
   if (!apiKey) return json(400, "Relay: missing API key")
 
-  const upstream = await fetch(GEMINI_BASE + path, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-goog-api-key": apiKey,
-    },
-    body: await request.text(),
-    signal: request.signal,
-  })
+  const declared = Number(request.headers.get("content-length") || 0)
+  if (declared > MAX_BODY_BYTES) return json(413, "Relay: request too large")
+
+  // content-length can be missing or wrong, so check what was really sent.
+  const body = await request.text()
+  if (Buffer.byteLength(body) > MAX_BODY_BYTES) {
+    return json(413, "Relay: request too large")
+  }
+
+  let upstream
+  try {
+    upstream = await fetch(GEMINI_BASE + path, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body,
+      signal: request.signal,
+    })
+  } catch (error) {
+    // The caller went away: nobody is waiting for an answer.
+    if (request.signal?.aborted) throw error
+    return json(502, "Relay: couldn't reach Gemini")
+  }
 
   // Pass status, type and body straight through (body streams for SSE).
   return new Response(upstream.body, {

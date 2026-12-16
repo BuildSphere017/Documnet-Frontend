@@ -1,4 +1,5 @@
 import { api } from "@/lib/api"
+import { loginUrlWithNext } from "@/lib/redirect"
 
 export interface AiSearchResult {
   documentId: string
@@ -54,13 +55,19 @@ export interface ChatStreamHandlers {
 /** Error from the streaming endpoint, with the HTTP-like status when known. */
 export class AiStreamError extends Error {
   status?: number
+  /** Answer text received before the failure (may be empty). */
+  partialAnswer: string
 
-  constructor(message: string, status?: number) {
+  constructor(message: string, status?: number, partialAnswer = "") {
     super(message)
     this.name = "AiStreamError"
     this.status = status
+    this.partialAnswer = partialAnswer
   }
 }
+
+export const STREAM_INTERRUPTED_MESSAGE =
+  "The answer was interrupted. Please try again."
 
 function apiUrl(path: string) {
   const base = String(api.defaults.baseURL ?? "").replace(/\/$/, "")
@@ -182,7 +189,9 @@ export const aiService = {
 
     if (!response.ok || !type.includes("text/event-stream") || !response.body) {
       if (response.status === 401 && !window.location.pathname.startsWith("/login")) {
-        window.location.replace("/login")
+        window.location.replace(
+          loginUrlWithNext(window.location.pathname + window.location.search),
+        )
       }
       let message = "Sorry — I couldn't get an answer just now."
       try {
@@ -196,35 +205,52 @@ export const aiService = {
 
     let answer = ""
     let failure: AiStreamError | null = null
+    let finished = false
 
-    await readEvents(response.body, (event, data) => {
-      const payload = data as Record<string, unknown>
-      switch (event) {
-        case "sources":
-          handlers.onSources?.(payload as { citations: AiCitation[]; results: AiSearchResult[] })
-          break
-        case "delta": {
-          const text = String(payload.text ?? "")
-          answer += text
-          handlers.onDelta?.(text)
-          break
+    try {
+      await readEvents(response.body, (event, data) => {
+        const payload = data as Record<string, unknown>
+        switch (event) {
+          case "sources":
+            handlers.onSources?.(payload as { citations: AiCitation[]; results: AiSearchResult[] })
+            break
+          case "delta": {
+            const text = String(payload.text ?? "")
+            answer += text
+            handlers.onDelta?.(text)
+            break
+          }
+          case "followups":
+            handlers.onFollowups?.(Array.isArray(payload.items) ? (payload.items as string[]) : [])
+            break
+          case "done":
+            finished = true
+            if (typeof payload.answer === "string" && payload.answer) answer = payload.answer
+            break
+          case "error":
+            // May arrive after part of the answer: keep that text.
+            failure = new AiStreamError(
+              String(payload.message ?? "The AI service is temporarily unavailable."),
+              typeof payload.status === "number" ? payload.status : undefined,
+              answer,
+            )
+            break
         }
-        case "followups":
-          handlers.onFollowups?.(Array.isArray(payload.items) ? (payload.items as string[]) : [])
-          break
-        case "done":
-          if (typeof payload.answer === "string" && payload.answer) answer = payload.answer
-          break
-        case "error":
-          failure = new AiStreamError(
-            String(payload.message ?? "The AI service is temporarily unavailable."),
-            typeof payload.status === "number" ? payload.status : undefined,
-          )
-          break
-      }
-    })
+      })
+    } catch (error) {
+      // Stopped by the user: let the caller see the abort as it is.
+      if (signal?.aborted) throw error
+      // The connection dropped mid-answer.
+      throw new AiStreamError(STREAM_INTERRUPTED_MESSAGE, undefined, answer)
+    }
 
     if (failure) throw failure
+    // The stream ended without "done" (e.g. the server restarted or a proxy
+    // cut it off): never present a cut-off answer as complete.
+    if (!finished) {
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
+      throw new AiStreamError(STREAM_INTERRUPTED_MESSAGE, undefined, answer)
+    }
     return answer
   },
 

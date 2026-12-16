@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useState } from "react"
-import { Outlet } from "react-router-dom"
+import { Outlet, useLocation } from "react-router-dom"
 import { Sidebar } from "./Sidebar"
 import { Topbar } from "./Topbar"
 import { AIAssistant } from "./AIAssistant"
 import { Sheet, SheetContent } from "@/components/ui/sheet"
+import { ErrorBoundary } from "@/components/common/ErrorBoundary"
 
 const SIDEBAR_KEY = "makphalt:sidebar-collapsed"
 
@@ -14,6 +15,7 @@ const CommandPalette = lazy(() =>
 )
 
 export function AppLayout() {
+  const { pathname } = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [commandOpen, setCommandOpen] = useState(false)
   // Mount the palette on first open, then keep it mounted for its
@@ -84,7 +86,11 @@ export function AppLayout() {
 
         <main className="flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
-            <Outlet />
+            {/* A crash in one page keeps the sidebar and top bar usable;
+                navigating to another page clears it. */}
+            <ErrorBoundary key={pathname} inline>
+              <Outlet />
+            </ErrorBoundary>
           </div>
         </main>
 

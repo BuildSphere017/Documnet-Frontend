@@ -104,6 +104,18 @@ export interface ShareResult {
   passwordProtected: boolean
 }
 
+/** An active share link of a document (GET /documents/:id/shares). */
+export interface ShareLink {
+  id: string
+  url: string
+  createdAt: string
+  expiresAt: string | null
+  maxViews: number | null
+  viewCount: number
+  passwordProtected: boolean
+  createdBy?: { id: string; fullName: string } | null
+}
+
 export interface DocumentUrlResult {
   url: string
   fileName: string
@@ -131,6 +143,8 @@ export interface BulkUploadResult {
   status: "uploaded" | "versioned" | "duplicate" | "failed"
   title?: string
   version?: number
+  /** Why a "failed" file failed (e.g. a name conflict), when known. */
+  message?: string
 }
 
 export const documentService = {
@@ -153,7 +167,9 @@ export const documentService = {
   // ─────────────────────────────────────────────
   async upload(
     payload: UploadDocumentPayload,
-    onProgress?: (pct: number) => void
+    onProgress?: (pct: number) => void,
+    /** Aborts the upload (e.g. the upload sheet was closed). */
+    signal?: AbortSignal
   ): Promise<DocumentItem> {
     const form = new FormData()
 
@@ -181,6 +197,8 @@ export const documentService = {
       "/documents",
       form,
       {
+        signal,
+
         headers: {
           "Content-Type": "multipart/form-data",
         },
@@ -286,7 +304,8 @@ export const documentService = {
     files: File[],
     categoryId: string | undefined,
     folderId: string | undefined,
-    onProgress?: (pct: number) => void
+    onProgress?: (pct: number) => void,
+    signal?: AbortSignal
   ): Promise<{
     total: number
     results: BulkUploadResult[]
@@ -309,6 +328,8 @@ export const documentService = {
       "/documents/bulk",
       form,
       {
+        signal,
+
         headers: {
           "Content-Type": "multipart/form-data",
         },
@@ -346,6 +367,16 @@ export const documentService = {
       )
 
     return data
+  },
+
+  /** Active links (admins: all; others: their own), newest first. */
+  async listShares(id: string): Promise<ShareLink[]> {
+    const { data } = await api.get<ShareLink[]>(`/documents/${id}/shares`)
+    return data
+  },
+
+  async revokeShare(id: string, shareId: string): Promise<void> {
+    await api.post(`/documents/${id}/shares/${shareId}/revoke`)
   },
 
   // ─────────────────────────────────────────────

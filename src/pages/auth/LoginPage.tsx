@@ -1,12 +1,18 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
-import { Navigate, useNavigate, useLocation } from "react-router-dom"
-import { Loader2, Eye, EyeOff, User, Lock } from "lucide-react"
+import {
+  Navigate,
+  useNavigate,
+  useLocation,
+  useSearchParams,
+} from "react-router-dom"
+import { Loader2, Eye, EyeOff, User, Lock, Info } from "lucide-react"
 import { toast } from "sonner"
 import { isAxiosError } from "axios"
 import { getApiErrorMessage } from "@/lib/errors"
+import { safeNextPath } from "@/lib/redirect"
 import { useAuth } from "@/context/AuthContext"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -19,6 +25,32 @@ const schema = z.object({
 })
 
 type FormValues = z.infer<typeof schema>
+
+/** Messages other pages can show here via ?notice=… (survives redirects). */
+const NOTICES: Record<string, string> = {
+  "password-changed": "Password changed — please sign in again",
+}
+
+interface LoginLocationState {
+  from?: { pathname: string; search?: string; hash?: string }
+}
+
+/** Where to go after signing in: ?next, then the page that sent us here. */
+function redirectTarget(
+  next: string | null,
+  state: LoginLocationState | null,
+): string {
+  const fromNext = safeNextPath(next)
+  if (fromNext) return fromNext
+
+  const from = state?.from
+  if (from?.pathname) {
+    const path = `${from.pathname}${from.search ?? ""}${from.hash ?? ""}`
+    return safeNextPath(path) ?? "/"
+  }
+
+  return "/"
+}
 
 /**
  * Optional photo for the left panel: put a file at public/login-hero.jpg.
@@ -34,7 +66,14 @@ export default function LoginPage() {
   const { user, login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
+  const [searchParams] = useSearchParams()
   const [showPw, setShowPw] = useState(false)
+
+  const notice = NOTICES[searchParams.get("notice") ?? ""]
+  useEffect(() => {
+    // A fixed id so a re-run (StrictMode) doesn't show it twice.
+    if (notice) toast.info(notice, { id: "login-notice" })
+  }, [notice])
   const [heroFailed, setHeroFailed] = useState(false)
 
   const {
@@ -49,9 +88,10 @@ export default function LoginPage() {
     try {
       await login(values.username, values.password)
 
-      const to =
-        (location.state as { from?: { pathname: string } })?.from?.pathname ??
-        "/"
+      const to = redirectTarget(
+        searchParams.get("next"),
+        location.state as LoginLocationState | null,
+      )
 
       toast.success("Signed in")
       navigate(to, { replace: true })
@@ -108,6 +148,16 @@ export default function LoginPage() {
               Sign in to your document workspace
             </p>
           </div>
+
+          {notice && (
+            <p
+              role="status"
+              className="mb-4 flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-foreground"
+            >
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+              {notice}
+            </p>
+          )}
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
             <div className="space-y-1.5">

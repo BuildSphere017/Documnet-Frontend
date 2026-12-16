@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/select"
 import { useBulkUpload } from "@/hooks/useDocuments"
 import { cn, formatBytes } from "@/lib/utils"
-import { BULK_UPLOAD_MAX_FILES, MAX_UPLOAD_MB } from "@/config/upload"
+import { DEFAULT_UPLOAD_LIMITS, type UploadLimits } from "@/config/upload"
 import { filterUploadableFiles, UPLOAD_ACCEPT } from "./uploadFiles"
 
 /**
@@ -26,6 +26,8 @@ export function BulkUploadCard({
   folderId,
   initialFiles,
   embedded = false,
+  limits = DEFAULT_UPLOAD_LIMITS,
+  getSignal,
 }: {
   categories?: { id: string; name: string }[]
   folderId?: string
@@ -33,11 +35,16 @@ export function BulkUploadCard({
   initialFiles?: File[]
   /** Render without the card frame, e.g. inside the upload sheet. */
   embedded?: boolean
+  limits?: UploadLimits
+  /** Signal that cancels the upload (e.g. when the sheet closes). */
+  getSignal?: () => AbortSignal
 }) {
   const [files, setFiles] = useState<File[]>(() => initialFiles ?? [])
   const [categoryId, setCategoryId] = useState<string>("")
   const [dragging, setDragging] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
+  // Server reasons for files that failed last time, by file name.
+  const [failures, setFailures] = useState<Record<string, string>>({})
   const inputRef = useRef<HTMLInputElement>(null)
 
   const bulk = useBulkUpload((p) => setProgress(p))
@@ -49,7 +56,8 @@ export function BulkUploadCard({
 
     const accepted = filterUploadableFiles(
       Array.from(list),
-      BULK_UPLOAD_MAX_FILES - files.length,
+      limits.maxFiles - files.length,
+      limits,
     )
 
     if (accepted.length) {
@@ -70,6 +78,7 @@ export function BulkUploadCard({
         files,
         categoryId: categoryId || undefined,
         folderId,
+        signal: getSignal?.(),
       },
       {
         onSuccess: (data) => {
@@ -80,6 +89,13 @@ export function BulkUploadCard({
               .map((r) => r.fileName),
           )
           setFiles((prev) => prev.filter((f) => failed.has(f.name)))
+          setFailures(
+            Object.fromEntries(
+              data.results
+                .filter((r) => r.status === "failed")
+                .map((r) => [r.fileName, r.message ?? "Upload failed"]),
+            ),
+          )
           setProgress(null)
         },
         onError: () => setProgress(null),
@@ -98,7 +114,7 @@ export function BulkUploadCard({
       )}
 
       <p className="mb-4 text-xs text-muted-foreground">
-        Add up to {BULK_UPLOAD_MAX_FILES} files at once, {MAX_UPLOAD_MB} MB each. Each file's name becomes its title.
+        Add up to {limits.maxFiles} files at once, {limits.maxMb} MB each. Each file's name becomes its title.
         Re-uploading a file with the same name updates it as a new version;
         identical files are skipped.
       </p>
@@ -112,6 +128,8 @@ export function BulkUploadCard({
         onDragLeave={() => setDragging(false)}
         onDrop={(e) => {
           e.preventDefault()
+          // Keep the page's drop-anywhere handler from reopening the sheet.
+          e.stopPropagation()
           setDragging(false)
           addFiles(e.dataTransfer.files)
         }}
@@ -169,7 +187,14 @@ export function BulkUploadCard({
               >
                 <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
 
-                <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{f.name}</span>
+                  {failures[f.name] && (
+                    <span className="block text-xs text-destructive">
+                      {failures[f.name]}
+                    </span>
+                  )}
+                </span>
 
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {formatBytes(f.size)}

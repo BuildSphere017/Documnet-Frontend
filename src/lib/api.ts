@@ -1,4 +1,5 @@
 import axios from "axios"
+import { loginUrlWithNext } from "@/lib/redirect"
 
 const configuredUrl = import.meta.env.VITE_API_URL as string | undefined
 
@@ -35,15 +36,20 @@ api.interceptors.response.use(
   (error) => {
     const status = error.response?.status
     const url: string = error.config?.url ?? ""
-    // The startup session check (/auth/me) is expected to 401 when signed out.
+    // The startup session check (/auth/me) is expected to 401 when signed
+    // out, and logout must never bounce (AuthContext handles both).
     if (
       status === 401 &&
       !url.endsWith("/auth/me") &&
+      !url.endsWith("/auth/logout") &&
       !window.location.pathname.startsWith("/login")
     ) {
       // Session expired or revoked: start fresh at login.
       // The full page load also discards any cached data from this session.
-      window.location.replace("/login")
+      // ?next brings the user back here after signing in.
+      window.location.replace(
+        loginUrlWithNext(window.location.pathname + window.location.search),
+      )
     }
     return Promise.reject(error)
   }

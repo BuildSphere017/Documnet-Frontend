@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { AxiosError, AxiosHeaders, type AxiosResponse } from "axios"
 import LoginPage from "@/pages/auth/LoginPage"
 import { makeUser } from "./fixtures"
@@ -9,16 +9,29 @@ import { makeUser } from "./fixtures"
 const useAuth = vi.hoisted(() => vi.fn())
 vi.mock("@/context/AuthContext", () => ({ useAuth }))
 
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock("sonner", () => ({ toast }))
 
-function renderLogin(from?: string) {
+function LocationProbe({ name }: { name: string }) {
+  const location = useLocation()
+  return <div>{`${name}:${location.search}`}</div>
+}
+
+function renderLogin(
+  from?: string | { pathname: string; search?: string },
+  search = "",
+) {
+  const fromState = typeof from === "string" ? { pathname: from } : from
   return render(
-    <MemoryRouter initialEntries={[{ pathname: "/login", state: from ? { from: { pathname: from } } : undefined }]}>
+    <MemoryRouter
+      initialEntries={[
+        { pathname: "/login", search, state: fromState ? { from: fromState } : undefined },
+      ]}
+    >
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/" element={<div>dashboard-page</div>} />
-        <Route path="/documents" element={<div>documents-page</div>} />
+        <Route path="/documents" element={<LocationProbe name="documents-page" />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -64,7 +77,40 @@ describe("LoginPage", () => {
     renderLogin("/documents")
     await fillAndSubmit("rishabh", "pw123")
 
-    expect(await screen.findByText("documents-page")).toBeInTheDocument()
+    expect(await screen.findByText("documents-page:")).toBeInTheDocument()
+  })
+
+  it("keeps the query string of the page the user asked for", async () => {
+    login.mockResolvedValue(undefined)
+    renderLogin({ pathname: "/documents", search: "?folderId=f1&page=2" })
+    await fillAndSubmit("rishabh", "pw123")
+
+    expect(await screen.findByText("documents-page:?folderId=f1&page=2")).toBeInTheDocument()
+  })
+
+  it("honours a same-origin ?next", async () => {
+    login.mockResolvedValue(undefined)
+    renderLogin(undefined, `?next=${encodeURIComponent("/documents?page=3")}`)
+    await fillAndSubmit("rishabh", "pw123")
+
+    expect(await screen.findByText("documents-page:?page=3")).toBeInTheDocument()
+  })
+
+  it("ignores an off-site ?next", async () => {
+    login.mockResolvedValue(undefined)
+    renderLogin(undefined, "?next=//evil.com")
+    await fillAndSubmit("rishabh", "pw123")
+
+    expect(await screen.findByText("dashboard-page")).toBeInTheDocument()
+  })
+
+  it("shows the password-changed notice", () => {
+    renderLogin(undefined, "?notice=password-changed")
+    expect(screen.getByRole("status")).toHaveTextContent("Password changed — please sign in again")
+    expect(toast.info).toHaveBeenCalledWith(
+      "Password changed — please sign in again",
+      expect.anything(),
+    )
   })
 
   it("shows the server's message on wrong credentials", async () => {

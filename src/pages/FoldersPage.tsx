@@ -42,6 +42,8 @@ import {
   downloadDocument,
 } from "@/hooks/useDocuments"
 
+import { useFolderChain, withFreshNames } from "@/hooks/useFolderChain"
+
 import { useAuth } from "@/context/AuthContext"
 
 import type { DocumentItem } from "@/types"
@@ -85,15 +87,33 @@ export default function FoldersPage() {
 
   const rawTrail = searchParams.get("path")
 
-  const breadcrumbs = useMemo(
+  const urlTrail = useMemo(
     () => parseTrail(rawTrail),
     [rawTrail],
   )
 
   const currentFolderId =
-    breadcrumbs[breadcrumbs.length - 1]?.id ?? null
+    urlTrail[urlTrail.length - 1]?.id ?? null
 
-  const [docPage, setDocPage] = useState(1)
+  // The URL keeps the names from when each folder was opened; show the
+  // current names (e.g. after a rename) once they have loaded.
+  const { data: folderChain } = useFolderChain(currentFolderId)
+
+  const breadcrumbs = useMemo(
+    () => withFreshNames(urlTrail, folderChain),
+    [urlTrail, folderChain],
+  )
+
+  // The documents page belongs to the folder it was chosen in, so it
+  // starts at 1 in every folder, including after the browser Back button.
+  const [docPageState, setDocPageState] = useState({
+    folderId: currentFolderId,
+    page: 1,
+  })
+  const docPage =
+    docPageState.folderId === currentFolderId ? docPageState.page : 1
+  const setDocPage = (page: number) =>
+    setDocPageState({ folderId: currentFolderId, page })
 
   // Each navigation is a history entry, so Back steps out of a folder
   const setTrail = (trail: BreadcrumbItem[]) => {
@@ -102,7 +122,6 @@ export default function FoldersPage() {
         ? { path: JSON.stringify(trail) }
         : {},
     )
-    setDocPage(1)
   }
 
   const [showCreate, setShowCreate] =
@@ -535,18 +554,20 @@ export default function FoldersPage() {
                           Preview
                         </Button>
 
-                        {isAdmin && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              setVersionsFor(doc)
-                            }
-                            title="Version history"
-                          >
-                            <History className="h-4 w-4" />
-                          </Button>
-                        )}
+                        {/* Anyone who can view a document can see its
+                            versions; only admins can restore one (the
+                            dialog handles that). */}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            setVersionsFor(doc)
+                          }
+                          title="Version history"
+                          aria-label={`Version history of ${doc.title}`}
+                        >
+                          <History className="h-4 w-4" />
+                        </Button>
 
                         <Button
                           size="sm"
@@ -572,7 +593,7 @@ export default function FoldersPage() {
                     variant="outline"
                     size="sm"
                     disabled={docPage <= 1}
-                    onClick={() => setDocPage((p) => p - 1)}
+                    onClick={() => setDocPage(docPage - 1)}
                   >
                     Previous
                   </Button>
@@ -583,7 +604,7 @@ export default function FoldersPage() {
                     variant="outline"
                     size="sm"
                     disabled={docPage >= docTotalPages}
-                    onClick={() => setDocPage((p) => p + 1)}
+                    onClick={() => setDocPage(docPage + 1)}
                   >
                     Next
                   </Button>
@@ -661,23 +682,21 @@ export default function FoldersPage() {
                 </button>
 
                 {/* Open documents */}
-                <Link
-                  to={`/documents?folderId=${encodeURIComponent(
-                    folder.id,
-                  )}`}
-                  onClick={(e) =>
-                    e.stopPropagation()
-                  }
-                  className="shrink-0"
+                {/* Hidden (so not focusable) on small screens */}
+                <Button
+                  asChild
+                  size="sm"
+                  variant="outline"
+                  className="hidden shrink-0 sm:inline-flex"
                 >
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="hidden sm:inline-flex"
+                  <Link
+                    to={`/documents?folderId=${encodeURIComponent(
+                      folder.id,
+                    )}`}
                   >
                     Open documents
-                  </Button>
-                </Link>
+                  </Link>
+                </Button>
 
                 {/* Admin editing */}
                 {editingId === folder.id ? (
@@ -806,17 +825,32 @@ export default function FoldersPage() {
         )}
 
       {/* =====================================================
-          FINAL FOLDER WITH NO DOCUMENTS
+          ADMIN - FOLDER WITH NO SUBFOLDERS
          ===================================================== */}
 
-      {!isAdmin &&
+      {isAdmin &&
         !isLoading &&
         !isError &&
         currentFolderId &&
-        !hasSubfolders &&
-        !documentsLoading &&
-        !documentsError &&
-        !hasDocuments && null}
+        !hasSubfolders && (
+          <EmptyState
+            icon={Folder}
+            title="No subfolders here"
+            description="Use New folder to add a subfolder, or open this folder's documents."
+            action={
+              <Button asChild variant="outline">
+                <Link
+                  to={`/documents?folderId=${encodeURIComponent(
+                    currentFolderId,
+                  )}`}
+                >
+                  <FileText className="h-4 w-4" />
+                  Open documents
+                </Link>
+              </Button>
+            }
+          />
+        )}
 
       {/* Delete confirmation */}
       <ConfirmDialog

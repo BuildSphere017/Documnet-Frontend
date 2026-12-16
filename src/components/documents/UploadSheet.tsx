@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
@@ -25,8 +25,9 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from "@/config/upload"
+import type { UploadLimits } from "@/config/upload"
 import { useUploadDocument } from "@/hooks/useDocuments"
+import { useUploadLimits } from "@/hooks/useUploadLimits"
 import { cn, formatBytes } from "@/lib/utils"
 import type { Category } from "@/types"
 
@@ -65,6 +66,25 @@ export function UploadSheet({
   dropKey: number
 }) {
   const defaultTab = droppedFiles.length > 1 ? "bulk" : "single"
+  const limits = useUploadLimits()
+
+  // One controller per open sheet: closing the sheet (or leaving the
+  // page) cancels any upload still in flight.
+  const abortRef = useRef<AbortController | null>(null)
+  const getSignal = useCallback(() => {
+    if (!abortRef.current || abortRef.current.signal.aborted) {
+      abortRef.current = new AbortController()
+    }
+    return abortRef.current.signal
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    return () => {
+      abortRef.current?.abort()
+      abortRef.current = null
+    }
+  }, [open])
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -97,6 +117,8 @@ export function UploadSheet({
                 initialFile={
                   droppedFiles.length === 1 ? droppedFiles[0] : null
                 }
+                limits={limits}
+                getSignal={getSignal}
                 onDone={() => onOpenChange(false)}
               />
             </TabsContent>
@@ -107,6 +129,8 @@ export function UploadSheet({
                 categories={categories}
                 folderId={folderId}
                 initialFiles={droppedFiles.length > 1 ? droppedFiles : []}
+                limits={limits}
+                getSignal={getSignal}
               />
             </TabsContent>
           </Tabs>
@@ -120,11 +144,15 @@ function SingleUploadForm({
   categories,
   folderId,
   initialFile,
+  limits,
+  getSignal,
   onDone,
 }: {
   categories?: Category[]
   folderId?: string
   initialFile: File | null
+  limits: UploadLimits
+  getSignal: () => AbortSignal
   onDone: () => void
 }) {
   const [file, setFile] = useState<File | null>(initialFile)
@@ -157,8 +185,8 @@ function SingleUploadForm({
       return
     }
 
-    if (f.size > MAX_UPLOAD_BYTES) {
-      toast.error(`File exceeds ${MAX_UPLOAD_MB} MB`)
+    if (f.size > limits.maxBytes) {
+      toast.error(`File exceeds ${limits.maxMb} MB`)
       return
     }
 
@@ -175,7 +203,7 @@ function SingleUploadForm({
     setProgress(0)
 
     uploadDoc.mutate(
-      { ...values, folderId, file },
+      { ...values, folderId, file, signal: getSignal() },
       {
         onSuccess: () => {
           reset({ title: "" })
@@ -264,7 +292,7 @@ function SingleUploadForm({
               Drag &amp; drop a file, or click to browse
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              PDF, DOCX, PPT, XLSX, images, video, ZIP · max {MAX_UPLOAD_MB} MB
+              PDF, DOCX, PPT, XLSX, images, video, ZIP · max {limits.maxMb} MB
             </p>
           </>
         )}

@@ -1,9 +1,8 @@
 import { Link, useLocation, useSearchParams } from "react-router-dom"
 import { ChevronRight } from "lucide-react"
-import { useQuery } from "@tanstack/react-query"
 
 import { navGroups, navItems } from "@/config/nav"
-import { folderService } from "@/services/folder.service"
+import { useFolderChain, withFreshNames } from "@/hooks/useFolderChain"
 
 type Crumb = { label: string; to?: string }
 
@@ -27,35 +26,6 @@ function parseTrail(raw: string | null): TrailItem[] {
   }
 }
 
-const MAX_DEPTH = 10
-
-/**
- * Resolve a folder and its ancestors (root first) by walking parentId.
- * Each folder lookup is cached, so revisiting a folder costs nothing.
- */
-function useFolderChain(folderId: string | undefined) {
-  return useQuery({
-    queryKey: ["folder-chain", folderId],
-    enabled: !!folderId,
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-    queryFn: async () => {
-      const chain: TrailItem[] = []
-      let id: string | null | undefined = folderId
-      const seen = new Set<string>()
-
-      while (id && !seen.has(id) && chain.length < MAX_DEPTH) {
-        seen.add(id)
-        const folder = await folderService.getById(id)
-        chain.unshift({ id: folder.id, name: folder.name })
-        id = folder.parentId
-      }
-
-      return chain
-    },
-  })
-}
-
 /**
  * Route-derived breadcrumbs: "Section › Page", extended with the folder
  * path when browsing inside a folder (Documents › Parent › Child).
@@ -73,7 +43,13 @@ export function Breadcrumbs() {
       ? searchParams.get("folderId") || undefined
       : undefined
 
-  const { data: folderChain } = useFolderChain(docFolderId)
+  // Folder names from the server: the ?path= trail on /folders may hold
+  // names from before a rename.
+  const folderTrail =
+    pathname === "/folders" ? parseTrail(searchParams.get("path")) : []
+  const { data: folderChain } = useFolderChain(
+    docFolderId ?? folderTrail[folderTrail.length - 1]?.id,
+  )
 
   const crumbs: Crumb[] = []
 
@@ -86,7 +62,7 @@ export function Breadcrumbs() {
     }
 
     if (pathname === "/folders") {
-      const trail = parseTrail(searchParams.get("path"))
+      const trail = withFreshNames(folderTrail, folderChain)
       crumbs.push({ label: item.label, to: "/folders" })
       trail.forEach((f, i) => {
         crumbs.push({

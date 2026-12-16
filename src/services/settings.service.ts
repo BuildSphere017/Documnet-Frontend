@@ -6,6 +6,8 @@ export interface Profile {
 }
 export interface SystemInfo {
   aiProvider: string; storageBucket: string; storageConfigured: boolean; maxFileSizeMb: number
+  /** Most files per bulk upload, when the server reports it. */
+  bulkUploadMaxFiles?: number
 }
 
 export const settingsService = {

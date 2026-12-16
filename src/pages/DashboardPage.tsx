@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import { FileText, Upload } from "lucide-react"
 
 import { useDashboard } from "@/hooks/useDashboard"
@@ -17,8 +17,16 @@ import { DocumentRows } from "@/components/dashboard/DocumentRows"
 import { PinnedFavorites } from "@/components/dashboard/PinnedFavorites"
 import { NeedsAttention } from "@/components/dashboard/NeedsAttention"
 import { RecentActivity } from "@/components/dashboard/RecentActivity"
-import { StorageCard } from "@/components/dashboard/StorageCard"
 import { DashboardSkeleton } from "@/components/dashboard/DashboardSkeleton"
+import { Skeleton } from "@/components/ui/skeleton"
+
+// recharts is large and only this card uses it on the dashboard: load it
+// after the rest of the page.
+const StorageCard = lazy(() =>
+  import("@/components/dashboard/StorageCard").then((m) => ({
+    default: m.StorageCard,
+  })),
+)
 
 function getGreeting() {
   const hour = new Date().getHours()
@@ -120,7 +128,19 @@ export default function DashboardPage() {
         {/* Side column */}
         <div className="min-w-0 space-y-4">
           <PinnedFavorites onOpen={setPreview} />
-          {canSeeStats && <StorageCard stats={stats} trend={storageTrend ?? []} />}
+          {canSeeStats && (
+            <Suspense
+              fallback={
+                <Skeleton
+                  className="h-56 rounded-xl"
+                  aria-busy="true"
+                  aria-label="Loading storage"
+                />
+              }
+            >
+              <StorageCard stats={stats} trend={storageTrend ?? []} />
+            </Suspense>
+          )}
         </div>
       </div>
 

@@ -20,7 +20,11 @@ interface DocumentViewProps {
   dimmed?: boolean
 }
 
-/** Card grid view of documents. Clicking a card opens its detail panel. */
+/**
+ * Card grid view of documents. Clicking a card opens its detail panel;
+ * for keyboards and screen readers the title is the "open" button (the
+ * card itself is not a button, as it contains other controls).
+ */
 export function DocumentGrid({
   docs,
   favIds,
@@ -47,21 +51,11 @@ export function DocumentGrid({
         return (
           <div
             key={doc.id}
-            role="button"
-            tabIndex={0}
-            aria-label={`Open details for ${doc.title}`}
             onClick={() => actions.onOpen(doc)}
-            onKeyDown={(e) => {
-              if (e.target !== e.currentTarget) return
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault()
-                actions.onOpen(doc)
-              }
-            }}
             className={cn(
               "group relative flex min-w-0 cursor-pointer flex-col rounded-xl border bg-card p-4 text-card-foreground transition-colors",
               "hover:border-primary/40 hover:bg-muted/30",
-              "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "has-[.doc-open:focus-visible]:ring-2 has-[.doc-open:focus-visible]:ring-ring",
               isSelected
                 ? "border-primary bg-primary/5"
                 : "border-border",
@@ -99,12 +93,18 @@ export function DocumentGrid({
                       aria-label="Pinned"
                     />
                   )}
-                  <p
-                    className="line-clamp-2 min-w-0 break-words text-[15px] font-semibold leading-snug text-foreground"
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      actions.onOpen(doc)
+                    }}
+                    className="doc-open line-clamp-2 min-w-0 break-words rounded-sm text-left text-[15px] font-semibold leading-snug text-foreground focus:outline-none"
                     title={doc.title}
+                    aria-label={`Open details for ${doc.title}`}
                   >
                     {doc.title}
-                  </p>
+                  </button>
                 </div>
 
                 <p

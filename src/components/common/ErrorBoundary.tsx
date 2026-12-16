@@ -14,6 +14,11 @@ function isChunkLoadError(error: unknown): boolean {
 
 interface Props {
   children: ReactNode
+  /**
+   * Render the fallback inside the page area (e.g. around one route in the
+   * app layout) instead of taking over the whole screen.
+   */
+  inline?: boolean
 }
 
 interface State {
@@ -45,6 +50,38 @@ export class ErrorBoundary extends Component<Props, State> {
     if (!this.state.error) return this.props.children
 
     const chunkError = isChunkLoadError(this.state.error)
+
+    if (this.props.inline) {
+      return (
+        <div
+          role="alert"
+          className="flex flex-col items-center justify-center rounded-2xl border border-destructive/25 bg-destructive/5 px-6 py-16 text-center"
+        >
+          <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+            <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <h2 className="text-base font-semibold text-foreground">
+            {chunkError ? "A new version is available" : "This page hit a problem"}
+          </h2>
+          <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
+            {chunkError
+              ? "The app was updated while you were using it. Reload to continue."
+              : "The rest of the app still works. Try again, or reload the page."}
+          </p>
+          <div className="mt-5 flex gap-2">
+            {!chunkError && (
+              <Button variant="outline" size="sm" onClick={() => this.setState({ error: null })}>
+                Try again
+              </Button>
+            )}
+            <Button size="sm" onClick={() => window.location.reload()}>
+              <RotateCw className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+              Reload page
+            </Button>
+          </div>
+        </div>
+      )
+    }
 
     return (
       <div

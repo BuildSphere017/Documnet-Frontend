@@ -77,3 +77,28 @@ describe("ErrorState", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument()
   })
 })
+
+describe("ErrorBoundary (inline)", () => {
+  it("shows the fallback in place and can try again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    let fail = true
+    function MaybeThrow() {
+      if (fail) throw new Error("page crash")
+      return <p>page ok</p>
+    }
+    render(
+      <div>
+        <nav>sidebar</nav>
+        <ErrorBoundary inline>
+          <MaybeThrow />
+        </ErrorBoundary>
+      </div>,
+    )
+    expect(screen.getByText("sidebar")).toBeInTheDocument()
+    expect(screen.getByRole("alert")).toHaveTextContent("This page hit a problem")
+
+    fail = false
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
+    expect(screen.getByText("page ok")).toBeInTheDocument()
+  })
+})

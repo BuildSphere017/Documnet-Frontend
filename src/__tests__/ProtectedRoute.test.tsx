@@ -57,3 +57,20 @@ describe("ProtectedRoute", () => {
     expect(screen.getByText("secret-page")).toBeInTheDocument()
   })
 })
+
+describe("ProtectedRoute session errors", () => {
+  it("shows a retry screen instead of the login page when the server is unreachable", async () => {
+    const retrySession = vi.fn()
+    useAuth.mockReturnValue({
+      user: null,
+      isLoading: false,
+      sessionError: new Error("502"),
+      retrySession,
+    })
+    renderAt("/secret")
+    expect(screen.getByRole("alert")).toHaveTextContent("Can't reach the server")
+    expect(screen.queryByText("login-page")).not.toBeInTheDocument()
+    screen.getByRole("button", { name: /retry/i }).click()
+    expect(retrySession).toHaveBeenCalled()
+  })
+})

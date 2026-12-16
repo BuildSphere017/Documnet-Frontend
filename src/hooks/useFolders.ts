@@ -2,6 +2,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query"
 
 import { toast } from "sonner"
@@ -13,6 +14,15 @@ import {
 } from "@/services/folder.service"
 
 const KEY = ["folders"]
+
+/**
+ * Folder names are also cached by id (document lists, breadcrumbs):
+ * refresh those too when a folder is renamed, moved or deleted.
+ */
+function invalidateFolderNames(qc: QueryClient) {
+  qc.invalidateQueries({ queryKey: ["folder-name"] })
+  qc.invalidateQueries({ queryKey: ["folder-chain"] })
+}
 
 export function useFolders(parentId?: string | null) {
   return useQuery({
@@ -61,6 +71,7 @@ export function useRenameFolder() {
 
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: KEY })
+      invalidateFolderNames(qc)
 
       toast.success("Folder renamed")
     },
@@ -82,6 +93,7 @@ export function useDeleteFolder() {
 
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: KEY })
+      invalidateFolderNames(qc)
 
       toast.success("Folder deleted")
     },

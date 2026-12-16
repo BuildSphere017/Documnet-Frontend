@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useSearchParams } from "react-router-dom"
+import { toast } from "sonner"
 import {
   ArrowRight,
   Clock,
@@ -114,7 +115,13 @@ export default function AISearchPage() {
     const ask = mode === "ask" || (mode === "auto" && looksLikeQuestion(value))
 
     if (mode !== "ask" || !chat.scope) runSearch(value)
-    if (ask) {
+    if (ask && chat.pending) {
+      // One answer at a time: say so rather than silently dropping it.
+      toast.info(
+        "The AI is still answering your last question. Wait for it or press Stop, then ask again.",
+        { id: "chat-busy" },
+      )
+    } else if (ask) {
       send(value)
       // On phones, bring the answer into view.
       window.setTimeout(
@@ -278,7 +285,10 @@ export default function AISearchPage() {
 
         {query.trim() && (
           <p className="px-2 pt-1.5 text-[11px] text-muted-foreground">
-            Enter {isQuestion ? "searches and asks the AI" : "searches documents"} · Esc clears
+            {isQuestion && chat.pending
+              ? "Enter searches documents · the AI is still answering your last question"
+              : `Enter ${isQuestion ? "searches and asks the AI" : "searches documents"}`}{" "}
+            · Esc clears
           </p>
         )}
       </form>

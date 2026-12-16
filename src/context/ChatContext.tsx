@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext"
 import {
   aiService,
   AiStreamError,
+  STREAM_INTERRUPTED_MESSAGE,
   type AiFeedbackRating,
   type AiHistoryTurn,
 } from "@/services/ai.service"
@@ -66,7 +67,7 @@ let turnCounter = 0
  */
 function historyFrom(turns: ChatTurn[], maxMessages = 6, maxChars = 1500): AiHistoryTurn[] {
   return turns
-    .filter((t) => !t.error && !t.streaming && t.content.trim())
+    .filter((t) => !t.error && !t.errorNote && !t.streaming && t.content.trim())
     .slice(-maxMessages)
     .map((t) => ({ role: t.role, content: t.content.slice(0, maxChars) }))
 }
@@ -204,8 +205,25 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         .catch((error: unknown) => {
           if (flushTimer !== null) window.clearTimeout(flushTimer)
           if (isCancelledRequest(error) || controllerRef.current !== controller) return
+          // Part of the answer arrived before it failed: keep that text,
+          // mark it unfinished and show why (with "Try again").
+          if (error instanceof AiStreamError && error.partialAnswer.trim()) {
+            const partial = error.partialAnswer
+            ensureTurn()
+            updateTurn(turnId, (t) => ({
+              ...t,
+              content: partial,
+              streaming: false,
+              stopped: true,
+              errorNote: error.message,
+            }))
+            return
+          }
           const message =
-            error instanceof AiStreamError && error.status === 429 ? error.message : ERROR_TEXT
+            error instanceof AiStreamError &&
+            (error.status === 429 || error.message === STREAM_INTERRUPTED_MESSAGE)
+              ? error.message
+              : ERROR_TEXT
           const failed: ChatTurn = {
             id: turnId,
             role: "assistant",
@@ -243,7 +261,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const retry = useCallback(
     (turnId: string) => {
       if (controllerRef.current) return
-      const failed = state.turns.find((t) => t.id === turnId && t.error)
+      const failed = state.turns.find((t) => t.id === turnId && (t.error || t.errorNote))
       if (!failed?.question) return
       // History = turns before the failed answer, minus its own question.
       const before = state.turns.slice(0, state.turns.findIndex((t) => t.id === turnId))

@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog"
 import { useMoveDocument, useFolders } from "@/hooks/useFolders"
 import { cn } from "@/lib/utils"
+import { BULK_CONCURRENCY, mapWithConcurrency } from "@/lib/pool"
 import { folderService } from "@/services/folder.service"
 import type { DocumentItem, Folder } from "@/types"
 
@@ -27,7 +28,8 @@ export function MoveDocumentDialog({
 }: {
   doc: DocumentItem | DocumentItem[] | null
   currentFolderId: string | null
-  onClose: () => void
+  /** `movedIds` lists the documents a bulk move actually moved. */
+  onClose: (movedIds?: string[]) => void
 }) {
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(
     currentFolderId,
@@ -52,24 +54,28 @@ export function MoveDocumentDialog({
   const moveMany = async () => {
     setBulkPending(true)
 
-    const results = await Promise.allSettled(
-      docs.map((d) => folderService.moveDocument(d.id, selectedFolderId)),
+    const results = await mapWithConcurrency(docs, BULK_CONCURRENCY, (d) =>
+      folderService.moveDocument(d.id, selectedFolderId),
     )
 
     setBulkPending(false)
 
     const failed = results.filter((r) => r.status === "rejected").length
     const moved = results.length - failed
+    const movedIds = docs
+      .filter((_, i) => results[i].status === "fulfilled")
+      .map((d) => d.id)
 
     qc.invalidateQueries({ queryKey: ["documents"] })
     qc.invalidateQueries({ queryKey: ["folders"] })
 
     if (failed === 0) {
       toast.success(`Moved ${moved} document${moved === 1 ? "" : "s"}`)
-      onClose()
+      onClose(movedIds)
     } else if (moved > 0) {
+      // The ones that failed stay selected so they can be retried.
       toast.warning(`Moved ${moved}, but ${failed} couldn't be moved`)
-      onClose()
+      onClose(movedIds)
     } else {
       toast.error("Couldn't move the selected documents")
     }
@@ -88,7 +94,7 @@ export function MoveDocumentDialog({
 
     moveMutation.mutate(
       { documentId: docs[0].id, folderId: selectedFolderId },
-      { onSuccess: onClose },
+      { onSuccess: () => onClose() },
     )
   }
 
@@ -205,7 +211,7 @@ export function MoveDocumentDialog({
               <Button
                 type="button"
                 variant="outline"
-                onClick={onClose}
+                onClick={() => onClose()}
                 disabled={pending}
                 className="h-10 w-full rounded-lg sm:w-auto"
               >

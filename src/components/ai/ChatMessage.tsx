@@ -130,8 +130,28 @@ export function ChatMessage({
           compact={compact}
         />
 
-        {turn.stopped && (
-          <p className="mt-1.5 text-[11px] italic text-muted-foreground">Stopped — the answer may be incomplete.</p>
+        {turn.errorNote ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2" role="alert">
+            <p className="flex items-center gap-1.5 text-xs text-destructive">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              {turn.errorNote}
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1.5 px-2.5 text-xs"
+              onClick={() => onRetry(turn.id)}
+              disabled={retryDisabled}
+            >
+              <RotateCcw className="h-3 w-3" />
+              Try again
+            </Button>
+          </div>
+        ) : (
+          turn.stopped && (
+            <p className="mt-1.5 text-[11px] italic text-muted-foreground">Stopped — the answer may be incomplete.</p>
+          )
         )}
 
         <SourceChips citations={citations} onOpen={openCitation} compact={compact} />

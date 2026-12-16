@@ -13,6 +13,11 @@ export interface ChatTurn {
   streaming?: boolean
   /** The answer was stopped before it finished. */
   stopped?: boolean
+  /**
+   * The answer broke off with an error after part of it arrived: the
+   * partial text is kept and this message is shown under it (with retry).
+   */
+  errorNote?: string
   /** 👍 / 👎 the user gave this answer. */
   feedback?: AiFeedbackRating
   /** Assistant turn that failed; `question` is what to resend on retry. */

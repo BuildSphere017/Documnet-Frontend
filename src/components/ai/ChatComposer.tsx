@@ -50,7 +50,8 @@ export function ChatComposer({
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={onKeyDown}
-        placeholder={placeholder}
+        // Enter is blocked while answering; say why instead of doing nothing.
+        placeholder={pending ? "Answering… press Stop to ask something else" : placeholder}
         aria-label="Ask the AI assistant"
         rows={1}
         className={cn(

@@ -42,8 +42,17 @@ export default function CategoryAccessPage() {
   >({})
 
   const [userSearch, setUserSearch] = useState("")
-  const [categorySearch, setCategorySearch] = useState("")
-  const [savingUserId, setSavingUserId] = useState<string | null>(null)
+  // Per user, so each expanded panel keeps its own category search.
+  const [categorySearch, setCategorySearchState] = useState<
+    Record<string, string>
+  >({})
+  // Several users can be saving at once.
+  const [savingUserIds, setSavingUserIds] = useState<Set<string>>(
+    () => new Set(),
+  )
+
+  const setCategorySearch = (userId: string, value: string) =>
+    setCategorySearchState((current) => ({ ...current, [userId]: value }))
 
   const users = useMemo(
     () => (data?.users ?? []) as CategoryAccessUser[],
@@ -72,8 +81,8 @@ export default function CategoryAccessPage() {
     )
   }, [users, userSearch])
 
-  const filteredCategories = useMemo(() => {
-    const search = categorySearch.trim().toLowerCase()
+  function filterCategories(userId: string) {
+    const search = (categorySearch[userId] ?? "").trim().toLowerCase()
 
     if (!search) {
       return categories
@@ -82,7 +91,7 @@ export default function CategoryAccessPage() {
     return categories.filter((category) =>
       category.name.toLowerCase().includes(search),
     )
-  }, [categories, categorySearch])
+  }
 
   function getSelectedCategories(user: CategoryAccessUser) {
     return selectedCategories[user.id] ?? user.categoryIds ?? []
@@ -138,19 +147,24 @@ export default function CategoryAccessPage() {
   function saveAccess(user: CategoryAccessUser) {
     const categoryIds = getSelectedCategories(user)
 
-    setSavingUserId(user.id)
+    setSavingUserIds((current) => new Set(current).add(user.id))
 
-    updateCategoryAccess.mutate(
-      {
+    // mutateAsync (not mutate + onSettled): per-call callbacks only fire
+    // for the latest call, and several users may be saved at once.
+    // Success / error toasts come from the hook.
+    updateCategoryAccess
+      .mutateAsync({
         userId: user.id,
         categoryIds,
-      },
-      {
-        onSettled: () => {
-          setSavingUserId(null)
-        },
-      },
-    )
+      })
+      .catch(() => {})
+      .finally(() => {
+        setSavingUserIds((current) => {
+          const next = new Set(current)
+          next.delete(user.id)
+          return next
+        })
+      })
   }
 
   function hasChanges(user: CategoryAccessUser) {
@@ -233,6 +247,7 @@ export default function CategoryAccessPage() {
             setUserSearch(event.target.value)
           }
           placeholder="Search users by username or email..."
+          aria-label="Search users"
           className="h-11 w-full rounded-lg border bg-background pl-10 pr-10 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
         />
 
@@ -240,6 +255,7 @@ export default function CategoryAccessPage() {
           <button
             type="button"
             onClick={() => setUserSearch("")}
+            aria-label="Clear user search"
             className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
           >
             <X className="h-4 w-4" />
@@ -266,7 +282,9 @@ export default function CategoryAccessPage() {
             const expanded = expandedUsers.has(user.id)
             const selected = getSelectedCategories(user)
             const changed = hasChanges(user)
-            const isSaving = savingUserId === user.id
+            const isSaving = savingUserIds.has(user.id)
+            const userCategorySearch = categorySearch[user.id] ?? ""
+            const filteredCategories = filterCategories(user.id)
 
             return (
               <div
@@ -277,6 +295,7 @@ export default function CategoryAccessPage() {
                 <button
                   type="button"
                   onClick={() => toggleUser(user.id)}
+                  aria-expanded={expanded}
                   className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition hover:bg-muted/40"
                 >
                   <div className="flex min-w-0 items-center gap-4">
@@ -330,22 +349,25 @@ export default function CategoryAccessPage() {
                         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
 
                         <input
-                          value={categorySearch}
+                          value={userCategorySearch}
                           onChange={(event) =>
                             setCategorySearch(
+                              user.id,
                               event.target.value,
                             )
                           }
                           placeholder="Search categories..."
+                          aria-label={`Search categories for ${user.username}`}
                           className="h-10 w-full rounded-lg border bg-background pl-10 pr-10 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                         />
 
-                        {categorySearch && (
+                        {userCategorySearch && (
                           <button
                             type="button"
                             onClick={() =>
-                              setCategorySearch("")
+                              setCategorySearch(user.id, "")
                             }
+                            aria-label="Clear category search"
                             className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                           >
                             <X className="h-4 w-4" />
