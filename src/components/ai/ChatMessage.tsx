@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils"
 import type { AiCitation, AiFeedbackRating, AiSearchResult } from "@/services/ai.service"
 import type { ChatTurn } from "@/hooks/useChatSession"
 import { SourceChips } from "./SourceChips"
+import { citedSources } from "./citations"
 import { AnswerText } from "./AnswerText"
 
 export interface OpenableDocument {
@@ -107,6 +108,8 @@ export function ChatMessage({
 
   const done = !turn.streaming
   const followups = turn.followups ?? []
+  // List only the sources the answer actually cites.
+  const shownSources = citedSources(turn.content, citations, done)
 
   return (
     <div className="flex justify-start gap-2.5">
@@ -154,7 +157,7 @@ export function ChatMessage({
           )
         )}
 
-        <SourceChips citations={citations} onOpen={openCitation} compact={compact} />
+        <SourceChips citations={shownSources} onOpen={openCitation} compact={compact} />
 
         {done && results.length > 0 && (
           <MatchingDocuments results={results} onOpen={onOpen} onDownload={onDownload} compact={compact} />

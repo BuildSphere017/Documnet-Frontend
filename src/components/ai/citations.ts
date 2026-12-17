@@ -28,3 +28,24 @@ export function pdfViewerHash(page?: number | null, highlight?: string): string 
   if (phrase && phrase.length >= 4) parts.push(`search=${encodeURIComponent(phrase)}`)
   return parts.length ? `#${parts.join("&")}` : ""
 }
+
+/**
+ * Sources to list under an answer: only those the answer cites with [n]
+ * markers. When a finished answer cites none (e.g. a "found N documents"
+ * list), every source is kept. While streaming, only those cited so far.
+ */
+export function citedSources<T extends { ref: number }>(
+  text: string,
+  citations: T[],
+  finished = true,
+): T[] {
+  const known = new Set(citations.map((c) => c.ref))
+  const cited = new Set<number>()
+  for (const match of text.matchAll(CITATION_RE)) {
+    for (const ref of parseCitationRefs(match[1])) {
+      if (known.has(ref)) cited.add(ref)
+    }
+  }
+  if (cited.size === 0) return finished ? citations : []
+  return citations.filter((c) => cited.has(c.ref))
+}
