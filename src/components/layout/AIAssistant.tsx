@@ -1,11 +1,18 @@
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { Link, useLocation } from "react-router-dom"
-import { Sparkles, X, Maximize2, SquarePen } from "lucide-react"
+import { Sparkles, X, Maximize2, SquarePen, Loader2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { ChatThread } from "@/components/ai/ChatThread"
 import { useChatSession } from "@/hooks/useChatSession"
 import { cn } from "@/lib/utils"
+
+/*
+ * The chat UI (messages, sources, voice input, preview) is only needed once
+ * the panel opens, so it loads on demand; hovering or focusing the button
+ * starts the download early so opening still feels instant.
+ */
+const loadChatThread = () => import("@/components/ai/ChatThread")
+const ChatThread = lazy(() => loadChatThread().then((m) => ({ default: m.ChatThread })))
 
 /**
  * Floating AI assistant. It shares one conversation with the
@@ -35,6 +42,8 @@ export function AIAssistant() {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
+        onPointerEnter={() => void loadChatThread()}
+        onFocus={() => void loadChatThread()}
         className={cn(
           "fixed bottom-5 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-2xl shadow-lg transition-all hover:scale-105",
           "bg-gradient-to-br from-primary to-flame text-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30",
@@ -117,7 +126,16 @@ export function AIAssistant() {
               </Button>
             </header>
 
-            <ChatThread compact className="flex-1" />
+            <Suspense
+              fallback={
+                <div className="flex flex-1 items-center justify-center text-muted-foreground" role="status">
+                  <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+                  <span className="sr-only">Loading the assistant…</span>
+                </div>
+              }
+            >
+              <ChatThread compact className="flex-1" />
+            </Suspense>
           </section>
       )}
     </>
